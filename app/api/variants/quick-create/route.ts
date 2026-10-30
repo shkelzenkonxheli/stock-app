@@ -12,6 +12,7 @@ import {
   ensureUniqueSku,
 } from "@/lib/variant-codes";
 import { getDefaultWarehouse } from "@/lib/warehouses";
+import { resolveWarehouseStock } from "@/lib/stock-levels";
 
 type QuickCreatePayload = {
   productId?: number;
@@ -20,6 +21,7 @@ type QuickCreatePayload = {
   size?: string;
   stock?: number;
   price?: number;
+  reuseExisting?: boolean;
 };
 
 export async function POST(request: Request) {
@@ -102,6 +104,82 @@ export async function POST(request: Request) {
       variant.color.trim().toLowerCase() === color.toLowerCase(),
   );
 
+  const defaultWarehouse = await getDefaultWarehouse();
+  const warehouseId =
+    Number.isInteger(requestedWarehouseId) && requestedWarehouseId > 0
+      ? requestedWarehouseId
+      : defaultWarehouse?.id;
+  const warehouse = warehouseId
+    ? await prisma.warehouse.findFirst({ where: { id: warehouseId, active: true } })
+    : null;
+
+  if (!warehouse || !warehouseId) {
+    return NextResponse.json({ error: "Depoja nuk u gjet." }, { status: 400 });
+  }
+
+  if (duplicateVariant && payload.reuseExisting === true) {
+    if (stock <= 0) {
+      return NextResponse.json({ error: "Jep nje sasi me te madhe se zero." }, { status: 400 });
+    }
+
+    try {
+      const restored = await prisma.$transaction(async (tx) => {
+        const variant = await tx.variant.findUniqueOrThrow({
+          where: { id: duplicateVariant.id },
+          include: { stockLevels: true },
+        });
+        const currentStock = resolveWarehouseStock(
+          variant.stockLevels, variant.stock, warehouseId, defaultWarehouse?.id,
+        );
+        if (currentStock > 0) return null;
+
+        // Preserve legacy stock in its default location before introducing another location.
+        if (variant.stockLevels.length === 0 && variant.stock > 0) {
+          if (!defaultWarehouse) throw new Error("Default warehouse missing");
+          await tx.stockLevel.create({
+            data: { variantId: variant.id, warehouseId: defaultWarehouse.id, quantity: variant.stock },
+          });
+        }
+        await tx.stockLevel.upsert({
+          where: { variantId_warehouseId: { variantId: variant.id, warehouseId } },
+          create: { variantId: variant.id, warehouseId, quantity: stock },
+          update: { quantity: stock },
+        });
+        const totals = await tx.stockLevel.aggregate({
+          where: { variantId: variant.id }, _sum: { quantity: true },
+        });
+        const updated = await tx.variant.update({
+          where: { id: variant.id },
+          data: { active: true, stock: totals._sum.quantity ?? 0 },
+        });
+        await tx.stockMovement.create({
+          data: { variantId: variant.id, warehouseId, quantity: stock, reason: "INCOMING_STOCK" },
+        });
+        return updated;
+      }, { isolationLevel: "Serializable" });
+
+      if (!restored) {
+        return NextResponse.json({ error: `Numri ${size} ka stok ne kete depo. Perdor Shto sasi.` }, { status: 409 });
+      }
+      revalidatePath("/");
+      revalidatePath("/products");
+      revalidatePath(`/products/${productId}`);
+      return NextResponse.json({
+        ok: true,
+        variant: {
+          id: restored.id, size: restored.size, color: restored.color,
+          stock: requestedWarehouseId > 0 ? stock : restored.stock,
+          price: Number(restored.price), imagePath: restored.imagePath,
+        },
+      });
+    } catch (error) {
+      if (error && typeof error === "object" && "code" in error && error.code === "P2034") {
+        return NextResponse.json({ error: "Stoku ndryshoi nderkohe. Provo perseri." }, { status: 409 });
+      }
+      throw error;
+    }
+  }
+
   if (duplicateVariant) {
     return NextResponse.json(
       { error: `Varianti Nr ${size} / ${color} ekziston tashme.` },
@@ -158,16 +236,6 @@ export async function POST(request: Request) {
     size,
     color,
   });
-
-  const defaultWarehouse = await getDefaultWarehouse();
-  const warehouseId =
-    Number.isInteger(requestedWarehouseId) && requestedWarehouseId > 0
-      ? requestedWarehouseId
-      : defaultWarehouse?.id;
-
-  if (!warehouseId) {
-    return NextResponse.json({ error: "Depoja nuk u gjet." }, { status: 400 });
-  }
 
   const createdVariant = await prisma.variant.create({
     data: {

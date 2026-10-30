@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { StockActionsPopover } from "@/app/components/stock-actions-popover";
 import { UploadedImage } from "@/app/components/uploaded-image";
 import { LOW_STOCK_THRESHOLD, getStockTone } from "@/lib/inventory";
 
@@ -207,6 +208,7 @@ export function ProductStockQuickView({
   const [variantDraftSize, setVariantDraftSize] = useState("");
   const [variantDraftStock, setVariantDraftStock] = useState("");
   const [openColorActions, setOpenColorActions] = useState<string | null>(null);
+  const [actionsAnchor, setActionsAnchor] = useState<HTMLButtonElement | null>(null);
   const [deleteColorTarget, setDeleteColorTarget] = useState<string | null>(null);
   const [deleteColorError, setDeleteColorError] = useState<string | null>(null);
   const [deletingColor, setDeletingColor] = useState(false);
@@ -501,6 +503,7 @@ export function ProductStockQuickView({
           productId,
           warehouseId: selectedWarehouseId,
           color: numberEditorColor,
+          reuseExisting: true,
           size,
           stock,
         }),
@@ -516,7 +519,10 @@ export function ProductStockQuickView({
       }
 
       const createdVariant = data.variant;
-      setVariantsState((current) => [...current, createdVariant]);
+      setVariantsState((current) => [
+        ...current.filter((variant) => variant.id !== createdVariant.id),
+        createdVariant,
+      ]);
       setNumberEditorColor(null);
       setNewSize("");
       setNewStock("");
@@ -872,20 +878,22 @@ export function ProductStockQuickView({
                         <div className="relative shrink-0 self-start">
                           <button
                             type="button"
-                            onClick={() =>
+                            onClick={(event) => {
+                              setActionsAnchor(event.currentTarget);
                               setOpenColorActions((current) =>
                                 current === color ? null : color,
-                              )
-                            }
+                              );
+                            }}
+                            aria-expanded={openColorActions === color}
                             className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
                             aria-label={`Veprimet per ${color}`}
                           >
                             <IconMore />
                           </button>
 
-                          {openColorActions === color ? (
+                          {openColorActions === color && actionsAnchor ? (
                             <>
-                              <div className="absolute right-0 top-12 z-30 w-40 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl">
+                              <StockActionsPopover anchor={actionsAnchor} onClose={() => setOpenColorActions(null)}>
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -953,86 +961,8 @@ export function ProductStockQuickView({
                                     </button>
                                   </>
                                 ) : null}
-                              </div>
+                              </StockActionsPopover>
 
-                              <div
-                                className="hidden"
-                                onClick={() => setOpenColorActions(null)}
-                              />
-                              <div className="hidden">
-                                <div className="mb-1.5 px-2 pt-1">
-                                  <p className="text-sm font-semibold text-slate-900">
-                                    {color}
-                                  </p>
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setOpenColorActions(null);
-                                    setStockEditorColor(color);
-                                    setStockInputs({});
-                                    setStockReason("INCOMING_STOCK");
-                                    setStockError(null);
-                                  }}
-                                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-[15px] font-medium text-slate-700 transition hover:bg-slate-50"
-                                >
-                                  <IconBox />
-                                  Shto sasi
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setOpenColorActions(null);
-                                    setNumberEditorColor(color);
-                                    setNewSize("");
-                                    setNewStock("");
-                                    setCreateError(null);
-                                  }}
-                                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-[15px] font-medium text-slate-700 transition hover:bg-slate-50"
-                                >
-                                  <IconLayers />
-                                  Shto numer
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setOpenColorActions(null);
-                                    setEditStockColor(color);
-                                    setEditStockInputs(
-                                      Object.fromEntries(
-                                        colorVariants.map((variant) => [
-                                          variant.id,
-                                          String(variant.stock),
-                                        ]),
-                                      ),
-                                    );
-                                    setEditStockError(null);
-                                  }}
-                                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-[15px] font-medium text-slate-700 transition hover:bg-slate-50"
-                                >
-                                  <IconPencil />
-                                  Edito stokun
-                                </button>
-                                {canDeleteColor ? (
-                                  <>
-                                    <div className="my-1.5 h-px bg-slate-100" />
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setOpenColorActions(null);
-                                        setDeleteColorTarget(color);
-                                        setDeleteColorError(null);
-                                      }}
-                                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-[15px] font-medium text-rose-600 transition hover:bg-rose-50"
-                                    >
-                                      <span className="inline-flex h-4 w-4 items-center justify-center text-base leading-none">
-                                        ×
-                                      </span>
-                                      Arkivo ngjyren
-                                    </button>
-                                  </>
-                                ) : null}
-                              </div>
                             </>
                           ) : null}
                         </div>
