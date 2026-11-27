@@ -5,6 +5,7 @@ import { hasRole, requireRole, requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { OrdersFilters } from "./orders-filters";
 import { OrdersManager } from "./orders-manager";
+import { cancelOrderAndRestoreStock } from "@/lib/cancel-order";
 
 export const metadata = {
   title: "Porosite",
@@ -122,170 +123,53 @@ const sourceLabels: Record<string, string> = {
   WHOLESALE: "Shumice",
 };
 
+function refreshOrderStockViews() {
+  for (const path of ["/", "/orders", "/products", "/orders/new", "/orders/quick", "/reports", "/stock/incoming"]) {
+    revalidatePath(path);
+  }
+  revalidatePath("/products/[id]", "page");
+}
+
+async function cancelOrder(formData: FormData) {
+  "use server";
+  await requireRole(["SUPER_ADMIN", "SELLER"]);
+  const orderId = Number(formData.get("orderId"));
+  if (!Number.isInteger(orderId) || orderId <= 0) return;
+  await prisma.$transaction((tx) => cancelOrderAndRestoreStock(tx, orderId));
+  refreshOrderStockViews();
+}
+
 async function deleteOrder(formData: FormData) {
   "use server";
-
   await requireRole(["SUPER_ADMIN"]);
-
   const orderId = Number(formData.get("orderId"));
-
-  if (!orderId) {
-    return;
-  }
-
+  if (!Number.isInteger(orderId) || orderId <= 0) return;
   await prisma.$transaction(async (tx) => {
-    const order = await tx.order.findUnique({
-      where: { id: orderId },
-      select: {
-        id: true,
-        status: true,
-        quantity: true,
-        variantId: true,
-        items: {
-          select: {
-            variantId: true,
-            quantity: true,
-          },
-        },
-      },
-    });
-
-    if (!order) {
-      return;
-    }
-
-    if (order.status !== "CANCELED") {
-      if (order.items.length > 0) {
-        for (const item of order.items) {
-          await tx.variant.update({
-            where: { id: item.variantId },
-            data: {
-              stock: {
-                increment: item.quantity,
-              },
-            },
-          });
-        }
-      } else if (order.variantId && order.quantity) {
-        await tx.variant.update({
-          where: { id: order.variantId },
-          data: {
-            stock: {
-              increment: order.quantity,
-            },
-          },
-        });
-      }
-    }
-
-    await tx.order.delete({
-      where: { id: orderId },
-    });
+    await cancelOrderAndRestoreStock(tx, orderId);
+    await tx.order.deleteMany({ where: { id: orderId } });
   });
-
-  revalidatePath("/");
-  revalidatePath("/products");
-  revalidatePath("/orders");
-  revalidatePath("/orders/new");
+  refreshOrderStockViews();
 }
 
 async function bulkDeleteOrders(formData: FormData) {
   "use server";
-
   await requireRole(["SUPER_ADMIN"]);
-
-  const rawOrderIds = formData.get("orderIds")?.toString();
-
-  if (!rawOrderIds) {
-    return;
-  }
-
   let parsedIds: unknown;
-
   try {
-    parsedIds = JSON.parse(rawOrderIds);
+    parsedIds = JSON.parse(formData.get("orderIds")?.toString() ?? "");
   } catch {
     return;
   }
-
-  if (!Array.isArray(parsedIds)) {
-    return;
-  }
-
-  const orderIds = parsedIds
-    .map((value) => Number(value))
-    .filter((value) => Number.isInteger(value) && value > 0);
-
-  if (orderIds.length === 0) {
-    return;
-  }
-
+  if (!Array.isArray(parsedIds)) return;
+  const orderIds = [...new Set(parsedIds.map(Number).filter((id) => Number.isInteger(id) && id > 0))].sort((a, b) => a - b);
+  if (orderIds.length === 0) return;
   await prisma.$transaction(async (tx) => {
-    const orders = await tx.order.findMany({
-      where: {
-        id: {
-          in: orderIds,
-        },
-      },
-      select: {
-        id: true,
-        status: true,
-        quantity: true,
-        variantId: true,
-        items: {
-          select: {
-            variantId: true,
-            quantity: true,
-          },
-        },
-      },
-    });
-
-    if (orders.length === 0) {
-      return;
+    for (const orderId of orderIds) {
+      await cancelOrderAndRestoreStock(tx, orderId);
     }
-
-    for (const order of orders) {
-      if (order.status === "CANCELED") {
-        continue;
-      }
-
-      if (order.items.length > 0) {
-        for (const item of order.items) {
-          await tx.variant.update({
-            where: { id: item.variantId },
-            data: {
-              stock: {
-                increment: item.quantity,
-              },
-            },
-          });
-        }
-      } else if (order.variantId && order.quantity) {
-        await tx.variant.update({
-          where: { id: order.variantId },
-          data: {
-            stock: {
-              increment: order.quantity,
-            },
-          },
-        });
-      }
-    }
-
-    await tx.order.deleteMany({
-      where: {
-        id: {
-          in: orders.map((order) => order.id),
-        },
-      },
-    });
-  });
-
-  revalidatePath("/");
-  revalidatePath("/products");
-  revalidatePath("/orders");
-  revalidatePath("/orders/new");
+    await tx.order.deleteMany({ where: { id: { in: orderIds } } });
+  }, { timeout: 30000 });
+  refreshOrderStockViews();
 }
 
 export default async function OrdersPage({
@@ -530,6 +414,8 @@ export default async function OrdersPage({
               <OrdersManager
                 orders={normalizedOrders}
                 canDeleteOrders={canDeleteOrders}
+                canCancelOrders={canCreateOrders}
+                cancelOrderAction={cancelOrder}
                 sourceLabels={sourceLabels}
                 sourceStyles={sourceStyles}
                 statusStyles={statusStyles}

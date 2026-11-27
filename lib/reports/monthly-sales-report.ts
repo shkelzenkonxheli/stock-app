@@ -86,6 +86,7 @@ export async function getMonthlySalesReport(selectedMonth: string) {
   const [ordersCount, orderItems] = await Promise.all([
     prisma.order.count({
       where: {
+        status: { not: "CANCELED" },
         createdAt: {
           gte: monthFrom,
           lt: monthTo,
@@ -95,6 +96,7 @@ export async function getMonthlySalesReport(selectedMonth: string) {
     prisma.orderItem.findMany({
       where: {
         order: {
+          status: { not: "CANCELED" },
           createdAt: {
             gte: monthFrom,
             lt: monthTo,

@@ -160,6 +160,7 @@ export default async function Home() {
     }),
     prisma.order.count({
       where: {
+        status: { not: "CANCELED" },
         createdAt: {
           gte: dateFrom,
           lt: dateTo,
