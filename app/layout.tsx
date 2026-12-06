@@ -94,6 +94,15 @@ export default async function RootLayout({
             </svg>
           ),
         },
+        ...(hasRole(currentUser, ["SUPER_ADMIN"]) ? [{
+          href: "/online-store",
+          label: "Online Store",
+          icon: (
+            <svg viewBox="0 0 24 24" className="h-4 w-4 fill-none stroke-current stroke-[1.8]">
+              <path d="M4 10h16l-2-5H6zm1 0v9h14v-9M9 19v-5h6v5" />
+            </svg>
+          ),
+        }] : []),
         {
           href: "/orders",
           label: "Porosite",

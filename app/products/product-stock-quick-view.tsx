@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { StockActionsPopover } from "@/app/components/stock-actions-popover";
 import { UploadedImage } from "@/app/components/uploaded-image";
@@ -160,7 +160,7 @@ function IconMore() {
 
 export function ProductStockQuickView({
   productId,
-  productName,
+  productName: initialProductName,
   productBrand,
   imagePath,
   variants,
@@ -173,6 +173,11 @@ export function ProductStockQuickView({
 }: ProductStockQuickViewProps) {
   const router = useRouter();
   const [showStock, setShowStock] = useState(false);
+  const [optimisticName, setOptimisticName] = useState<{ previous: string; next: string } | null>(null);
+  const productName = optimisticName?.previous === initialProductName ? optimisticName.next : initialProductName;
+  const [showModelEditor, setShowModelEditor] = useState(false);
+  const [modelEditError, setModelEditError] = useState<string | null>(null);
+  const [savingModelEdit, setSavingModelEdit] = useState(false);
   const [variantsState, setVariantsState] = useState(variants);
   const [previewImage, setPreviewImage] = useState<{
     src: string;
@@ -212,6 +217,9 @@ export function ProductStockQuickView({
   const [deleteColorTarget, setDeleteColorTarget] = useState<string | null>(null);
   const [deleteColorError, setDeleteColorError] = useState<string | null>(null);
   const [deletingColor, setDeletingColor] = useState(false);
+  const [colorEditTarget, setColorEditTarget] = useState<string | null>(null);
+  const [colorEditError, setColorEditError] = useState<string | null>(null);
+  const [savingColorEdit, setSavingColorEdit] = useState(false);
 
   useEffect(() => {
     setVariantsState(variants);
@@ -247,11 +255,22 @@ export function ProductStockQuickView({
     ? groupedVariants.get(stockEditorColor) ?? []
     : [];
   const colorVariantsForEdit = editStockColor
-    ? groupedVariants.get(editStockColor) ?? []
+    ? variantsState.filter((variant) => variant.color === editStockColor &&
+        (variant.stock > 0 || Object.hasOwn(editStockInputs, variant.id)))
     : [];
   const colorVariantsForNewNumber = numberEditorColor
     ? groupedVariants.get(numberEditorColor) ?? []
     : [];
+  const variantsForColorEdit = useMemo(() => variantsState.filter((variant) => variant.color === colorEditTarget)
+    .sort((a, b) => a.size.localeCompare(b.size, "sq", { numeric: true })), [variantsState, colorEditTarget]);
+  const imageForColorEdit = variantsForColorEdit.find((variant) => variant.imagePath)?.imagePath;
+
+  function openStockEditor(color: string, variantsToEdit: ProductQuickVariant[]) {
+    setOpenColorActions(null);
+    setEditStockColor(color);
+    setEditStockInputs(Object.fromEntries(variantsToEdit.map(({ id, stock }) => [id, String(stock)])));
+    setEditStockError(null);
+  }
 
   const totalAddedForColor = colorEditorVariants.reduce((sum, variant) => {
     const parsed = Number(stockInputs[variant.id] ?? 0);
@@ -644,6 +663,64 @@ export function ProductStockQuickView({
     }
   }
 
+  async function saveModelEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (savingModelEdit) return;
+    const name = new FormData(event.currentTarget).get("name");
+    setSavingModelEdit(true);
+    setModelEditError(null);
+    try {
+      const response = await fetch("/api/products/rename", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ productId, name, previousName: productName }),
+      });
+      const result = await response.json() as { name?: string; error?: string };
+      if (!response.ok || !result.name) {
+        setModelEditError(result.error ?? "Emri nuk u ruajt.");
+        return;
+      }
+      setOptimisticName({ previous: initialProductName, next: result.name });
+      setShowModelEditor(false);
+      setSuccessToast("Emri i modelit u ruajt.");
+      router.refresh();
+    } catch {
+      setModelEditError("Emri nuk u ruajt. Provo përsëri.");
+    } finally {
+      setSavingModelEdit(false);
+    }
+  }
+
+  async function saveColorEdit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!colorEditTarget || savingColorEdit) return;
+    const formData = new FormData(event.currentTarget);
+    formData.set("productId", String(productId));
+    formData.set("source", colorEditTarget);
+    setSavingColorEdit(true);
+    setColorEditError(null);
+    try {
+      const response = await fetch("/api/variants/edit-color", { method: "POST", body: formData });
+      const result = await response.json() as { error?: string; variantIds?: number[]; color?: string; imagePath?: string | null };
+      if (!response.ok || !result.variantIds || typeof result.color !== "string") {
+        setColorEditError(result.error ?? "Ndryshimet nuk u ruajtën.");
+        return;
+      }
+      const ids = new Set(result.variantIds);
+      const color = result.color;
+      setVariantsState((current) => current.map((variant) => ids.has(variant.id)
+        ? { ...variant, color, imagePath: result.imagePath ?? variant.imagePath }
+        : variant));
+      setColorEditTarget(null);
+      setSuccessToast("Ndryshimet e ngjyrës u ruajtën.");
+      router.refresh();
+    } catch {
+      setColorEditError("Ndryshimet nuk u ruajtën. Provo përsëri.");
+    } finally {
+      setSavingColorEdit(false);
+    }
+  }
+
   async function deleteColorGroup() {
     if (!deleteColorTarget) {
       return;
@@ -780,7 +857,7 @@ export function ProductStockQuickView({
                 </div>
               </div>
 
-              <div className="flex shrink-0 items-center gap-2">
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
                 {canAdjustStock ? (
                   <button
                     type="button"
@@ -802,6 +879,13 @@ export function ProductStockQuickView({
                   >
                     <IconPlus />
                     Shto variant
+                  </button>
+                ) : null}
+                {canDeleteColor ? (
+                  <button type="button" onClick={() => { setModelEditError(null); setShowModelEditor(true); }}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 sm:px-3 sm:text-sm">
+                    <IconPencil />
+                    Edito
                   </button>
                 ) : null}
                 <button
@@ -922,26 +1006,21 @@ export function ProductStockQuickView({
                                   <IconLayers />
                                   Shto numer
                                 </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setOpenColorActions(null);
-                                    setEditStockColor(color);
-                                    setEditStockInputs(
-                                      Object.fromEntries(
-                                        colorVariants.map((variant) => [
-                                          variant.id,
-                                          String(variant.stock),
-                                        ]),
-                                      ),
-                                    );
-                                    setEditStockError(null);
-                                  }}
-                                  className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-50"
-                                >
-                                  <IconPencil />
-                                  Edito stokun
-                                </button>
+                                {canAdjustStock ? (
+                                  <button
+                                    type="button"
+                                    disabled={savingColorEdit}
+                                    onClick={() => {
+                                      setOpenColorActions(null);
+                                      setColorEditTarget(color);
+                                      setColorEditError(null);
+                                    }}
+                                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+                                  >
+                                    <IconPencil />
+                                    Edito
+                                  </button>
+                                ) : null}
                                 {canDeleteColor ? (
                                   <>
                                     <div className="my-1.5 h-px bg-slate-100" />
@@ -998,6 +1077,80 @@ export function ProductStockQuickView({
               })}
             </div>
           </div>
+        </div>
+      ) : null}
+
+      {colorEditTarget ? (
+        <div className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/60 p-3"
+          onClick={() => { if (!savingColorEdit) setColorEditTarget(null); }}>
+          <form key={colorEditTarget} role="dialog" aria-modal="true" aria-label="Edito ngjyrën" onSubmit={saveColorEdit}
+            onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => { if (event.key === "Escape" && !savingColorEdit) setColorEditTarget(null); }}
+            className="grid max-h-[90dvh] w-full max-w-lg gap-4 overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl">
+            <h2 className="text-lg font-semibold text-slate-950">Edito ngjyrën</h2>
+            <div className="flex items-start gap-3">
+              <div className="h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                {imageForColorEdit ? <UploadedImage src={imageForColorEdit} alt={colorEditTarget} className="h-full w-full object-contain" /> : <span className="grid h-full place-items-center text-xs text-slate-500">Pa foto</span>}
+              </div>
+              <label className="grid min-w-0 flex-1 gap-1 text-sm font-medium text-slate-700">
+                Emri i ngjyrës
+                <input name="name" defaultValue={colorEditTarget} required maxLength={180} disabled={savingColorEdit}
+                  className="w-full min-w-0 rounded-lg border border-slate-200 px-3 py-2 text-base" />
+              </label>
+            </div>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">
+              Ndrysho foton (deri në 4 MB)
+              <input name="image" type="file" accept="image/*" disabled={savingColorEdit}
+                className="w-full min-w-0 text-sm file:mr-2 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-2" />
+            </label>
+            <section className="rounded-xl border border-slate-200 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-slate-950">Stoku sipas numrit</h3>
+                <button type="button" disabled={savingColorEdit} onClick={() => openStockEditor(colorEditTarget, variantsForColorEdit)}
+                  className="rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700">
+                  Edito stokun
+                </button>
+              </div>
+              <ul className="mt-2 flex flex-wrap gap-2">
+                {variantsForColorEdit.map(({ id, size, stock }) => (
+                  <li key={id} className="rounded-lg bg-slate-50 px-2.5 py-1.5 text-xs text-slate-700">
+                    <strong>Nr {size}</strong> · {stock} copë
+                  </li>
+                ))}
+              </ul>
+            </section>
+            {colorEditError ? <p role="alert" className="text-sm text-rose-700">{colorEditError}</p> : null}
+            <div className="flex justify-end gap-2">
+              <button type="button" disabled={savingColorEdit} onClick={() => setColorEditTarget(null)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm">Anulo</button>
+              <button type="submit" disabled={savingColorEdit} className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
+                {savingColorEdit ? "Po ruhet…" : "Ruaj ndryshimet"}
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
+
+      {showModelEditor ? (
+        <div className="fixed inset-0 z-[96] flex items-center justify-center bg-slate-950/60 p-3"
+          onClick={() => { if (!savingModelEdit) setShowModelEditor(false); }}>
+          <form role="dialog" aria-modal="true" aria-label="Edito modelin" onSubmit={saveModelEdit}
+            onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => { if (event.key === "Escape" && !savingModelEdit) setShowModelEditor(false); }}
+            className="grid w-full max-w-md gap-4 rounded-2xl bg-white p-5 shadow-2xl">
+            <h2 className="text-lg font-semibold text-slate-950">Edito modelin</h2>
+            <label className="grid gap-1 text-sm font-medium text-slate-700">
+              Emri i modelit
+              <input name="name" defaultValue={productName} required maxLength={180} disabled={savingModelEdit}
+                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-base" />
+            </label>
+            {modelEditError ? <p role="alert" className="text-sm text-rose-700">{modelEditError}</p> : null}
+            <div className="flex justify-end gap-2">
+              <button type="button" disabled={savingModelEdit} onClick={() => setShowModelEditor(false)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm">Anulo</button>
+              <button type="submit" disabled={savingModelEdit} className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
+                {savingModelEdit ? "Po ruhet…" : "Ruaj emrin"}
+              </button>
+            </div>
+          </form>
         </div>
       ) : null}
 

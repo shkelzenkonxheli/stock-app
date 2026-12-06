@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef } from "react";
+import { useId, useRef, useState } from "react";
 import { UploadedImage } from "@/app/components/uploaded-image";
 
 type OrderItem = {
@@ -25,6 +25,24 @@ type OrderDetailsModalProps = {
   items: OrderItem[];
 };
 
+function orderSms(customerName: string, orderId: number, items: OrderItem[]) {
+  const name = customerName.trim();
+  const greeting = name ? `Përshëndetje, ${name}!` : "Përshëndetje!";
+  const products = items.map(({ brand, name, color, size, quantity }) => {
+    const model = name.trim();
+    const make = brand.trim();
+    const title = make && !model.toLocaleLowerCase("sq").startsWith(make.toLocaleLowerCase("sq") + " ")
+      && model.toLocaleLowerCase("sq") !== make.toLocaleLowerCase("sq") ? [make, model].filter(Boolean).join(" ") : model;
+    const variant = [color.trim(), size.trim() && "nr. " + size.trim()].filter(Boolean).join(", ");
+    return `• ${quantity > 1 ? quantity + " × " : ""}${title}${variant ? " (" + variant + ")" : ""}`;
+  });
+  return [
+    `${greeting} E kemi pranuar porosinë #${orderId} te Shkel Shoes.`,
+    ...(products.length ? ["", ...products] : []),
+    "", "Na kthe një përgjigje për ta konfirmuar. Faleminderit!",
+  ].join("\n");
+}
+
 export function OrderDetailsModal({
   orderId,
   customerName,
@@ -38,6 +56,33 @@ export function OrderDetailsModal({
 }: OrderDetailsModalProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
+  const smsId = useId();
+  const smsRef = useRef<HTMLTextAreaElement>(null);
+  const [copyStatus, setCopyStatus] = useState("");
+  const canContact = /^\+?[1-9]\d{6,14}$/.test(phone);
+  const sms = orderSms(customerName, orderId, items);
+
+  async function copySms() {
+    try {
+      await navigator.clipboard.writeText(sms);
+      setCopyStatus("Teksti u kopjua.");
+      return;
+    } catch {
+      const field = smsRef.current;
+      if (!field) return;
+      field.focus();
+      field.select();
+      field.setSelectionRange(0, sms.length);
+    }
+
+    let copied = false;
+    try {
+      copied = document.execCommand("copy");
+    } catch {
+      // The selected text is available for manual copying.
+    }
+    setCopyStatus(copied ? "Teksti u kopjua." : "Mbaje të shtypur tekstin dhe zgjidh Kopjo.");
+  }
 
   return (
     <>
@@ -64,6 +109,7 @@ export function OrderDetailsModal({
 
       <dialog
         ref={dialogRef}
+        onClose={() => setCopyStatus("")}
         aria-labelledby={titleId}
         className="m-auto w-[min(720px,calc(100%-2rem))] rounded-[28px] border border-slate-200 bg-white p-0 text-left shadow-[0_24px_80px_rgba(15,23,42,0.22)] backdrop:bg-slate-950/45"
       >
@@ -80,6 +126,12 @@ export function OrderDetailsModal({
                 {customerName}
               </h2>
               <p className="mt-1 text-sm text-slate-600">{phone}</p>
+              {canContact && (
+                <div className="mt-2 flex flex-wrap justify-center gap-3 text-xs font-semibold">
+                  <a className="underline" href={"tel:" + phone}>Telefono</a>
+                  {phone.startsWith("+") && <a className="underline" href={"https://wa.me/" + phone.slice(1)} target="_blank" rel="noopener noreferrer">WhatsApp</a>}
+                </div>
+              )}
             </div>
 
             <form method="dialog" className="shrink-0">
@@ -94,6 +146,32 @@ export function OrderDetailsModal({
         </div>
 
         <div className="space-y-5 px-5 py-5 sm:px-6">
+          {canContact && (
+            <details className="rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-3">
+              <summary className="cursor-pointer text-sm font-semibold text-slate-950">Dërgo SMS</summary>
+              <div className="mt-3 space-y-3">
+                <label htmlFor={smsId} className="block text-sm font-medium text-slate-700">Teksti i SMS-it</label>
+                <textarea
+                  id={smsId}
+                  ref={smsRef}
+                  value={sms}
+                  readOnly
+                  rows={Math.min(10, Math.max(6, items.length + 5))}
+                  className="block w-full resize-y rounded-xl border border-slate-200 bg-white p-3 text-base text-slate-950 sm:text-sm"
+                />
+                <div className="flex flex-wrap gap-2 text-sm font-semibold">
+                  <button type="button" onClick={copySms} className="rounded-xl border border-slate-200 bg-white px-3 py-2">
+                    Kopjo tekstin
+                  </button>
+                  <a className="rounded-xl bg-slate-900 px-3 py-2 text-white" href={"sms:" + phone + "?body=" + encodeURIComponent(sms)}>
+                    Hap SMS
+                  </a>
+                </div>
+                <p className="text-sm text-slate-600">Nëse SMS-i hapet bosh, ngjite tekstin e kopjuar.</p>
+                <p role="status" className="empty:hidden text-sm text-slate-700">{copyStatus}</p>
+              </div>
+            </details>
+          )}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-3">
               <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">

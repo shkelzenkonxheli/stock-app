@@ -1,0 +1,259 @@
+"use client";
+
+import { useActionState, useState } from "react";
+import Image from "next/image";
+import { saveOnlineStore, uploadBanner } from "./actions";
+import { HomeCollectionsPanel } from "./home-collections-panel";
+import type { HomeCollections } from "./home-collections";
+import { OffersPanel } from "./offers-panel";
+import type { OfferSettings } from "./offers";
+import type { StoreBanner } from "./banners";
+
+type Color = { key: string; label: string; image: string | null; stock: Record<number, number>; onlineStock: number; inStockPriceCents: number | null; eligible: boolean; priceCents: number };
+type Product = { id: number; name: string; brand: string; colors: Color[]; priceCents: number };
+type Props = {
+  products: Product[];
+  warehouses: { id: number; name: string }[];
+  initial: { collections: HomeCollections; name: string; phone: string; warehouseId?: number; published: number[]; colors: Record<string, string[]>; featured: number[]; banners: StoreBanner[]; offerSettings: OfferSettings };
+};
+
+const field = "min-h-10 w-full rounded-lg bg-neutral-100 px-3 text-sm text-neutral-950 focus:outline-2 focus:outline-neutral-900";
+const control = "min-h-9 rounded-lg px-3 text-sm font-medium hover:bg-neutral-100 disabled:opacity-40";
+const primary = "min-h-10 rounded-lg bg-neutral-950 px-4 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-40";
+const tabs = [{ id: "products", label: "Produktet" }, { id: "collections", label: "Koleksionet" }, { id: "offers", label: "Ofertat" }, { id: "banners", label: "Bannerët" }, { id: "settings", label: "Cilësimet" }] as const;
+
+function Switch({ label, checked, onChange, disabled }: { label: string; checked: boolean; onChange: () => void; disabled?: boolean }) {
+  return <button type="button" role="switch" aria-checked={checked} aria-label={label} onClick={onChange} disabled={disabled}
+    className={`relative h-6 w-10 shrink-0 rounded-full transition-colors disabled:opacity-40 ${checked ? "bg-neutral-900" : "bg-neutral-200"}`}>
+    <span className={`absolute top-0.5 size-5 rounded-full bg-white shadow-sm transition-transform ${checked ? "left-0.5 translate-x-4" : "left-0.5"}`} />
+  </button>;
+}
+
+function isCloudinary(url: string | null): url is string {
+  return !!url && url.startsWith("https://res.cloudinary.com/");
+}
+
+export function StoreForm({ products, warehouses, initial }: Props) {
+  const [result, save, pending] = useActionState(saveOnlineStore, { error: false, message: "" });
+  const [tab, setTab] = useState<(typeof tabs)[number]["id"]>("products");
+  const [name, setName] = useState(initial.name);
+  const [phone, setPhone] = useState(initial.phone);
+  const [warehouse, setWarehouse] = useState(String(initial.warehouseId ?? ""));
+  const [colorSelections, setColorSelections] = useState(initial.colors);
+  const published = Object.keys(colorSelections).map(Number);
+  const [featured, setFeatured] = useState(initial.featured);
+  const [collections, setCollections] = useState(() => ({ new: initial.collections.new.filter((id) => initial.published.includes(id)), luxury: initial.collections.luxury.filter((id) => initial.published.includes(id)), bestsellers: initial.collections.bestsellers.filter((id) => initial.published.includes(id)) }));
+  const [offerSettings, setOfferSettings] = useState(initial.offerSettings);
+  const [quickOffer, setQuickOffer] = useState({ product: undefined as number | undefined, revision: 0 });
+  const [banners, setBanners] = useState(initial.banners);
+  const [uploading, setUploading] = useState(false);
+  const [uploadMessage, setUploadMessage] = useState("");
+  const [preview, setPreview] = useState<string>();
+  const [query, setQuery] = useState("");
+  const [brandFilter, setBrandFilter] = useState("");
+  const [depotFilter, setDepotFilter] = useState("");
+  const [includeZeroStock, setIncludeZeroStock] = useState(false);
+  const [filter, setFilter] = useState("all");
+  const visible = new Set(published);
+  const highlighted = new Set(Object.values(collections).flat());
+  const search = query.trim().toLocaleLowerCase("sq");
+  const brands = [...new Set(products.map(({ brand }) => brand).filter(Boolean))].sort((a,b) => a.localeCompare(b,"sq"));
+  const namedWarehouses = warehouses.filter(({ name }) => /^(lipjan|prishtin[ëa]?)$/i.test(name.trim()));
+  const onlineWarehouses = namedWarehouses.length ? namedWarehouses : warehouses.filter(({ id }) => id === Number(warehouse));
+  const isPublished = (id: number, key: string) => colorSelections[id]?.includes(key) ?? false;
+  const shown = products.flatMap(({ id, name, brand, colors }) => colors.map((color) => ({ id, name, brand, ...color }))).filter(({ id, name, brand, key, label, stock }) =>
+    (includeZeroStock || Object.values(stock).some((quantity) => quantity > 0)) &&
+    (!brandFilter || brand === brandFilter) && (!depotFilter || (stock[Number(depotFilter)] ?? 0) > 0) &&
+    (filter === "all" || (filter === "featured" ? highlighted.has(id) && isPublished(id, key) : isPublished(id, key) === (filter === "published"))) &&
+    (name + " " + brand + " " + label).toLocaleLowerCase("sq").includes(search),
+  );
+
+  function setPublication(cards: { id: number; key: string; eligible: boolean }[], checked: boolean) {
+    const next = { ...colorSelections };
+    for (const { id, key, eligible } of cards) {
+      if (checked && !eligible) continue;
+      const keys = new Set(next[id] ?? []);
+      if (checked) keys.add(key);
+      else keys.delete(key);
+      if (keys.size) next[id] = [...keys];
+      else delete next[id];
+    }
+    setColorSelections(next);
+    if (!checked) {
+      setFeatured((previous) => previous.filter((id) => next[id]?.length));
+      setCollections((previous) => ({ new: previous.new.filter((id) => next[id]?.length), luxury: previous.luxury.filter((id) => next[id]?.length), bestsellers: previous.bestsellers.filter((id) => next[id]?.length) }));
+    }
+  }
+
+  function moveBanner(index: number, offset: number) {
+    setBanners((previous) => {
+      const next = [...previous];
+      [next[index], next[index + offset]] = [next[index + offset], next[index]];
+      return next;
+    });
+  }
+
+  async function addBanner(file: File, desktopUrl?: string) {
+    setUploading(true);
+    setUploadMessage("");
+    const data = new FormData();
+    data.set("file", file);
+    try {
+      const response = await uploadBanner(data);
+      if (response.url) {
+        const url = response.url;
+        setBanners((previous) => desktopUrl
+          ? previous.map((item) => item.url === desktopUrl ? { ...item, mobileUrl: url } : item)
+          : [...previous, { url, published: false }]);
+        setPreview(url);
+      } else setUploadMessage(response.error ?? "Ngarkimi dështoi.");
+    } catch { setUploadMessage("Ngarkimi dështoi."); }
+    finally { setUploading(false); }
+  }
+
+  const offerProducts = products.filter(({ id }) => visible.has(id)).map((product) => ({
+        ...product,
+        image: product.colors.find((color) => isPublished(product.id, color.key) && color.inStockPriceCents !== null && isCloudinary(color.image))?.image
+          ?? product.colors.find((color) => isPublished(product.id, color.key) && isCloudinary(color.image))?.image ?? null,
+        inStockPriceCents: product.colors.reduce<number | null>((lowest, { key, inStockPriceCents }) =>
+          isPublished(product.id, key) && inStockPriceCents !== null ? Math.min(lowest ?? inStockPriceCents, inStockPriceCents) : lowest, null),
+      }));
+
+  const dirty = JSON.stringify([name, phone, warehouse, colorSelections, featured, banners, offerSettings, collections]) !==
+    JSON.stringify([initial.name, initial.phone, String(initial.warehouseId ?? ""), initial.colors, initial.featured, initial.banners, initial.offerSettings, initial.collections]);
+
+  return <form action={save} className="space-y-5 text-neutral-950">
+    {Object.entries({ name, phone, warehouseId: warehouse, published: JSON.stringify(published), colorSelections: JSON.stringify(colorSelections),
+      colorChanges: JSON.stringify(colorSelections) === JSON.stringify(initial.colors) ? "0" : "1",
+      featured: JSON.stringify(featured), banners: JSON.stringify(banners),
+      homeCollections: JSON.stringify(collections), collectionsChanged: JSON.stringify(collections) === JSON.stringify(initial.collections) ? "0" : "1",
+      offerSettings: JSON.stringify(offerSettings), offerChanges: JSON.stringify(offerSettings) === JSON.stringify(initial.offerSettings) ? "0" : "1",
+      bannerChanges: JSON.stringify(banners) === JSON.stringify(initial.banners) ? "0" : "1" }).map(([key, value]) => <input key={key} type="hidden" name={key} value={value} />)}
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200">
+      <nav className="flex flex-wrap gap-1" aria-label="Online Store">
+        {tabs.map(({ id, label }) => <button key={id} type="button" aria-pressed={tab === id}
+          className={`border-b-2 px-2 py-3 text-sm font-semibold sm:px-4 ${tab === id ? "border-neutral-950" : "border-transparent text-neutral-500 hover:text-neutral-950"}`}
+          onClick={() => setTab(id)}>{label}</button>)}
+      </nav>
+      <button disabled={pending || uploading || !dirty || !warehouses.length} className={primary + " mb-2"}>
+        {pending ? "Duke ruajtur…" : tab === "offers" ? "Publiko ndryshimet" : "Ruaj ndryshimet"}
+      </button>
+    </div>
+    {result.message && <p role={result.error ? "alert" : "status"} className={result.error ? "text-sm text-red-700" : "text-sm text-neutral-600"}>{result.message}</p>}
+    <fieldset disabled={pending}>
+      {tab === "products" && <section>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap gap-2">
+            <input className={field + " sm:w-64"} aria-label="Kërko model, markë ose ngjyrë" type="search" placeholder="Kërko model, markë ose ngjyrë" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <select className={field + " sm:w-auto"} aria-label="Marka" value={brandFilter} onChange={(e) => setBrandFilter(e.target.value)}>
+              <option value="">Të gjitha markat</option>{brands.map((brand) => <option key={brand}>{brand}</option>)}
+            </select>
+            <select className={field + " sm:w-auto"} aria-label="Depoja" value={depotFilter} onChange={(e) => setDepotFilter(e.target.value)}>
+              <option value="">Të dy depot</option>{onlineWarehouses.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+            </select>
+            <select className={field + " sm:w-auto"} aria-label="Filtro produktet" value={filter} onChange={(e) => setFilter(e.target.value)}>
+              <option value="all">Të gjitha</option><option value="published">Në web</option><option value="hidden">Të fshehura</option><option value="featured">Në koleksione</option>
+            </select>
+          </div>
+          <p className="text-sm text-neutral-600">{Object.values(colorSelections).flat().length} ngjyra në web · {highlighted.size} modele në koleksione</p>
+        </div>
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-neutral-600">
+          <span>{shown.length} rezultate</span>
+          <label className="flex items-center gap-2"><input type="checkbox" checked={includeZeroStock} onChange={(event) => setIncludeZeroStock(event.target.checked)} /> Shfaq edhe pa stok</label>
+          <button type="button" className={control} disabled={!shown.some(({ id, key, eligible }) => eligible && !isPublished(id, key))} onClick={() => setPublication(shown, true)}>Publiko rezultatet</button>
+          <button type="button" className={control} disabled={!shown.some(({ id, key }) => isPublished(id, key))} onClick={() => setPublication(shown, false)}>Fshihi rezultatet</button>
+        </div>
+        {!shown.length && <p className="rounded-lg bg-neutral-100 p-4 text-sm text-neutral-600">Nuk u gjet asnjë produkt.</p>}
+        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+          {shown.map((card) => {
+            const { id, name, brand, image, stock, key, label, eligible, onlineStock } = card;
+            const publishedColor = isPublished(id, key);
+            const total = Object.values(stock).reduce((sum, quantity) => sum + quantity, 0);
+            return (
+            <li key={JSON.stringify([id, key])} className="min-w-0 overflow-hidden rounded-xl bg-white ring-1 ring-neutral-200">
+              <div className="relative grid aspect-[4/3] place-items-center overflow-hidden bg-neutral-100">
+                {isCloudinary(image) ? <Image src={image} alt="" fill sizes="(max-width: 640px) 50vw, 220px" className="object-contain" />
+                  : <span className="text-xs text-neutral-500">Pa foto</span>}
+              </div>
+              <div className="space-y-2 p-2.5">
+                <div><p className="truncate text-xs text-neutral-500">{brand}</p><p className="truncate text-sm font-semibold" title={name}>{name}</p></div>
+                <p className="text-sm font-medium">{label}</p>
+                <p className="text-xs font-semibold">{total} copë gjithsej</p>
+                <ul className="space-y-0.5 text-xs text-neutral-600">
+                  {onlineWarehouses.map(({ id, name }) => <li key={id} className="flex justify-between gap-1"><span>{name}</span><span>{stock[id] ?? 0}</span></li>)}
+                </ul>
+                {onlineStock !== total && <p className="text-xs text-neutral-500">{onlineStock} të disponueshme për web</p>}
+                {!eligible && <p className="text-xs text-neutral-500">Pa variante aktive</p>}
+                <div className="flex items-center justify-between gap-1 text-xs"><span>Në web</span>
+                  <Switch label={`Publiko ${name}, ${label}`} checked={publishedColor} disabled={!eligible} onChange={() => setPublication([card], !publishedColor)} /></div>
+                {highlighted.has(id) && <p className="text-xs text-neutral-500">Në koleksion</p>}
+              </div>
+              <button type="button" disabled={!visible.has(id)} className="mx-2.5 mb-2.5 text-left text-xs font-semibold underline underline-offset-2 disabled:opacity-40"
+                onClick={() => { setQuickOffer((previous) => ({ product: id, revision: previous.revision + 1 })); setTab("offers"); }}>Vendos zbritje</button>
+            </li>
+          ); })}
+        </ul>
+      </section>}
+      {tab === "collections" && <HomeCollectionsPanel brandOptions={brands} products={offerProducts} value={collections} onChange={setCollections} />}
+      {tab === "offers" && <OffersPanel brandOptions={brands} key={quickOffer.revision} value={offerSettings} quickProduct={quickOffer.product} onChange={setOfferSettings} products={offerProducts} />}
+      {tab === "banners" && <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-neutral-600">{banners.length}/8 bannerë · JPG, PNG ose WebP deri në 4 MB</p>
+          <label className={primary + " inline-flex cursor-pointer items-center"}>
+            {uploading ? "Duke ngarkuar…" : "Ngarko banner"}
+            <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading || banners.length >= 8}
+              onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void addBanner(file); }} />
+          </label>
+        </div>
+        {uploadMessage && <p role="alert" className="text-sm text-red-700">{uploadMessage}</p>}
+        {preview && <button type="button" className="relative block aspect-[3/1] w-full overflow-hidden rounded-lg bg-neutral-100" onClick={() => setPreview(undefined)} aria-label="Mbyll pamjen paraprake">
+          <Image src={preview} alt="Pamje paraprake e bannerit" fill sizes="(max-width: 900px) 100vw, 900px" className="object-contain" />
+        </button>}
+        {!banners.length && <p className="rounded-lg bg-neutral-100 p-4 text-sm text-neutral-600">Ngarko imazhin gati për ballinë.</p>}
+        <ol className="divide-y divide-neutral-200">
+          {banners.map(({ url, published, mobileUrl, href }, index) => <li key={url} className="flex flex-wrap items-center justify-between gap-2 py-3">
+            <button type="button" className="relative h-14 w-28 overflow-hidden rounded-lg bg-neutral-100" onClick={() => setPreview(url)} aria-label={`Shiko bannerin ${index + 1}`}>
+              <Image src={url} alt="" fill sizes="112px" className="object-contain" />
+            </button>
+            <div className="flex flex-wrap items-center gap-1">
+              <Switch label={`Publiko bannerin ${index + 1}`} checked={published} onChange={() => setBanners((previous) => previous.map((item) => item.url === url ? { ...item, published: !published } : item))} />
+              <label className={control + " inline-flex cursor-pointer items-center"}>
+                {mobileUrl ? "Ndrysho foton mobile" : "Shto foto mobile"}
+                <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading}
+                  onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void addBanner(file, url); }} />
+              </label>
+              {mobileUrl && <button type="button" className={control} onClick={() => setPreview(mobileUrl)}>Shiko mobile</button>}
+              {mobileUrl && <button type="button" className={control} onClick={() => {
+                setBanners((previous) => previous.map((item) => item.url === url ? { ...item, mobileUrl: undefined } : item));
+                if (preview === mobileUrl) setPreview(undefined);
+              }}>Hiq foton mobile</button>}
+              <label className="grid gap-1 text-xs">Destinacioni
+                <select className={field} value={href ?? ""} onChange={(event) => {
+                  const destination = event.target.value || undefined;
+                  setBanners((previous) => previous.map((item) => item.url === url ? { ...item, href: destination } : item));
+                }}>
+                  <option value="">Pa lidhje</option><option value="/produktet">Produktet</option>
+                  <option value="/produktet?offers=1">Ofertat</option>
+                  {href && !["/produktet", "/produktet?offers=1"].includes(href) && !products.some(({ id }) => href === "/produktet/" + id) &&
+                    <option value={href}>Destinacioni ekzistues</option>}
+                  {products.filter(({ id }) => visible.has(id) || href === "/produktet/" + id).map(({ id, name }) => <option key={id} value={`/produktet/${id}`}>{name}</option>)}
+                </select>
+              </label>
+              <button type="button" className={control} disabled={index === 0} onClick={() => moveBanner(index, -1)}>Lart</button>
+              <button type="button" className={control} disabled={index === banners.length - 1} onClick={() => moveBanner(index, 1)}>Poshtë</button>
+              <button type="button" className={control} onClick={() => { setBanners((previous) => previous.filter((item) => item.url !== url)); if (preview === url) setPreview(undefined); }}>Hiqe</button>
+            </div>
+          </li>)}
+        </ol>
+      </section>}
+      {tab === "settings" && <section className="grid max-w-md gap-4">
+        <label className="grid gap-1 text-sm font-medium">Emri i dyqanit<input className={field} maxLength={100} value={name} onChange={(e) => setName(e.target.value)} /></label>
+        <label className="grid gap-1 text-sm font-medium">WhatsApp<input className={field} type="tel" placeholder="+383" maxLength={30} value={phone} onChange={(e) => setPhone(e.target.value)} /></label>
+        <label className="grid gap-1 text-sm font-medium">Depoja rezervë kur nuk ka Lipjan ose Prishtinë<select className={field} value={warehouse} onChange={(e) => setWarehouse(e.target.value)}>
+          <option value="">Zgjidh depon</option>{warehouses.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+        </select></label>
+      </section>}
+    </fieldset>
+  </form>;
+}
+

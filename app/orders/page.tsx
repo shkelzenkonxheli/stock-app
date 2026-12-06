@@ -4,6 +4,7 @@ import type { Prisma } from "@/app/generated/prisma/client";
 import { hasRole, requireRole, requireUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { OrdersFilters } from "./orders-filters";
+import { onlineOrderPrefix } from "./online-order";
 import { OrdersManager } from "./orders-manager";
 import { cancelOrderAndRestoreStock } from "@/lib/cancel-order";
 
@@ -128,6 +129,27 @@ function refreshOrderStockViews() {
     revalidatePath(path);
   }
   revalidatePath("/products/[id]", "page");
+}
+
+async function advanceOnlineOrder(formData: FormData) {
+  "use server";
+
+  await requireRole(["SUPER_ADMIN", "SELLER"]);
+  const orderId = Number(formData.get("orderId"));
+  const operation = formData.get("operation");
+  if (!Number.isSafeInteger(orderId) || orderId < 1 || orderId > 2147483647 ||
+    (operation !== "confirm" && operation !== "dispatch")) return;
+
+  await prisma.order.updateMany({
+    where: {
+      id: orderId,
+      source: "STORE",
+      notes: { startsWith: onlineOrderPrefix },
+      status: operation === "confirm" ? "NEW" : "READY",
+    },
+    data: { status: operation === "confirm" ? "READY" : "DONE" },
+  });
+  revalidatePath("/orders");
 }
 
 async function cancelOrder(formData: FormData) {
@@ -416,6 +438,7 @@ export default async function OrdersPage({
                 canDeleteOrders={canDeleteOrders}
                 canCancelOrders={canCreateOrders}
                 cancelOrderAction={cancelOrder}
+                onlineOrderAction={advanceOnlineOrder}
                 sourceLabels={sourceLabels}
                 sourceStyles={sourceStyles}
                 statusStyles={statusStyles}

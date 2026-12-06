@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
 
 export class ProductImageUploadError extends Error {
@@ -72,6 +72,21 @@ function buildCloudinarySignature(
 }
 
 export async function saveProductImage(productId: number, file: File) {
+  return uploadImage(file, "products/" + productId);
+}
+
+export async function saveStoreBanner(file: File) {
+  if (!file.size || file.size > 4 * 1024 * 1024) throw new ProductImageUploadError("Zgjidh një foto deri në 4 MB.");
+  const header = Buffer.from(await file.slice(0, 12).arrayBuffer());
+  const jpeg = header[0] === 255 && header[1] === 216 && header[2] === 255;
+  const png = header.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10]));
+  const webp = header.toString("ascii", 0, 4) === "RIFF" && header.toString("ascii", 8, 12) === "WEBP";
+  const type = jpeg ? "image/jpeg" : png ? "image/png" : webp ? "image/webp" : "";
+  if (!type || file.type !== type) throw new ProductImageUploadError("Përdor një foto JPG, PNG ose WebP.");
+  return uploadImage(new File([file], randomUUID(), { type }), "storefront/banners");
+}
+
+async function uploadImage(file: File, folder: string) {
   if (!file || file.size === 0) {
     return null;
   }
@@ -90,7 +105,7 @@ export async function saveProductImage(productId: number, file: File) {
   const safeBase = sanitizeFileSegment(originalBase) || "image";
   const extension = extensionFromFile(file);
   const timestamp = Math.floor(Date.now() / 1000);
-  const publicId = `products/${productId}/${Date.now()}-${safeBase}`.replace(
+  const publicId = `${folder}/${Date.now()}-${safeBase}`.replace(
     new RegExp(`${extension.replace(".", "\\.")}$`),
     "",
   );
