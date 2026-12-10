@@ -833,7 +833,7 @@ export function ProductStockQuickView({
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex flex-col gap-4 border-b border-slate-100 px-4 py-4 sm:px-5 sm:py-5">
-              <div className="flex items-start justify-between gap-3">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-4">
                   <div className="h-14 w-14 shrink-0 overflow-hidden rounded-2xl border border-slate-200 bg-slate-100 sm:h-16 sm:w-16">
                   {imagePath ? (
@@ -845,7 +845,7 @@ export function ProductStockQuickView({
                   ) : null}
                 </div>
                   <div className="min-w-0">
-                  <p className="truncate text-lg font-semibold text-slate-950 sm:text-xl">
+                  <p className="text-lg font-semibold leading-tight text-slate-950 [overflow-wrap:anywhere] sm:text-xl">
                     {productName}
                   </p>
                   <p className="mt-1 text-sm text-slate-500">{productBrand}</p>
@@ -857,7 +857,7 @@ export function ProductStockQuickView({
                 </div>
               </div>
 
-              <div className="flex shrink-0 flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
                 {canAdjustStock ? (
                   <button
                     type="button"
@@ -891,7 +891,7 @@ export function ProductStockQuickView({
                 <button
                   type="button"
                   onClick={() => setShowStock(false)}
-                  className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 text-slate-500 transition hover:bg-slate-50 hover:text-slate-900"
+                  className="ml-auto inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 text-slate-500 transition hover:bg-slate-50 hover:text-slate-900 sm:ml-0"
                   aria-label="Mbyll"
                 >
                   x

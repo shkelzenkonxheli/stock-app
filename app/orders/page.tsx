@@ -143,7 +143,6 @@ async function advanceOnlineOrder(formData: FormData) {
   await prisma.order.updateMany({
     where: {
       id: orderId,
-      source: "STORE",
       notes: { startsWith: onlineOrderPrefix },
       status: operation === "confirm" ? "NEW" : "READY",
     },

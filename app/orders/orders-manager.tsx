@@ -121,7 +121,7 @@ export function OrdersManager({
     }
   };
 
-  const isOnline = (order: OrderSummary) => order.source === "STORE" && order.notes?.startsWith(onlineOrderPrefix);
+  const isOnline = (order: OrderSummary) => order.notes?.startsWith(onlineOrderPrefix);
   const statusLabel = (order: OrderSummary) => isOnline(order) ? onlineOrderStatus(order.status)
     : order.status === "CANCELED" ? "Anuluar" : order.status;
 
@@ -132,7 +132,7 @@ export function OrdersManager({
       action={onlineOrderAction}
       hiddenFields={[{ name: "orderId", value: order.id }, { name: "operation", value: confirming ? "confirm" : "dispatch" }]}
       confirmMessage={confirming ? "E ke konfirmuar porosinë me klientin?" : "Ia ke dorëzuar porosinë postës?"}
-      buttonLabel={confirming ? "Konfirmo porosinë" : "Shëno si të dërguar"}
+      buttonLabel={confirming ? "Konfirmo" : "Shëno si të dërguar"}
       className="inline-flex min-h-9 items-center rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800"
     />;
   };
