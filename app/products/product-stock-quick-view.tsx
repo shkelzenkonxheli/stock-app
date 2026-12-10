@@ -29,6 +29,36 @@ export type ProductStockQuickViewProps = {
   canDeleteColor?: boolean;
 };
 
+function EditPriceField({ variants, scope, disabled }: {
+  variants: ProductQuickVariant[];
+  scope: "model" | "color";
+  disabled: boolean;
+}) {
+  const prices = [...new Set(variants.flatMap(({ price }) => typeof price === "number" ? [price] : []))];
+  return (
+    <label className="grid gap-1 text-sm font-medium text-slate-700">
+      Çmimi
+      <div className="flex items-center gap-2">
+        <input name="price" inputMode="decimal" maxLength={14} disabled={disabled}
+          defaultValue={prices.length === 1 ? prices[0].toFixed(2) : ""}
+          placeholder={prices.length > 1 ? "Çmime të ndryshme" : undefined}
+          className="w-36 max-w-full rounded-lg border border-slate-200 px-2.5 py-1 text-base sm:text-sm" />
+        <span aria-hidden="true">€</span>
+      </div>
+      <span className="text-xs font-normal text-slate-600">
+        {scope === "model" ? "Zbatohet për të gjitha ngjyrat dhe numrat." : "Zbatohet për të gjithë numrat e kësaj ngjyre."}
+      </span>
+    </label>
+  );
+}
+
+function getEditFormData(form: HTMLFormElement) {
+  const values = new FormData(form);
+  const price = form.elements.namedItem("price");
+  if (price instanceof HTMLInputElement && price.value === price.defaultValue) values.delete("price");
+  return values;
+}
+
 type StockReason = "INCOMING_STOCK" | "CUSTOMER_RETURN";
 type VariantDraftRow = {
   id: number;
@@ -666,23 +696,27 @@ export function ProductStockQuickView({
   async function saveModelEdit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (savingModelEdit) return;
-    const name = new FormData(event.currentTarget).get("name");
+    const formData = getEditFormData(event.currentTarget);
+    const name = formData.get("name");
     setSavingModelEdit(true);
     setModelEditError(null);
     try {
       const response = await fetch("/api/products/rename", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ productId, name, previousName: productName }),
+        body: JSON.stringify({ productId, name, previousName: productName, price: formData.get("price") }),
       });
-      const result = await response.json() as { name?: string; error?: string };
+      const result = await response.json() as { name?: string; price?: number | null; error?: string };
       if (!response.ok || !result.name) {
         setModelEditError(result.error ?? "Emri nuk u ruajt.");
         return;
       }
       setOptimisticName({ previous: initialProductName, next: result.name });
+      if (typeof result.price === "number") {
+        setVariantsState((current) => current.map((variant) => ({ ...variant, price: result.price ?? variant.price })));
+      }
       setShowModelEditor(false);
-      setSuccessToast("Emri i modelit u ruajt.");
+      setSuccessToast("Ndryshimet e modelit u ruajtën.");
       router.refresh();
     } catch {
       setModelEditError("Emri nuk u ruajt. Provo përsëri.");
@@ -694,14 +728,14 @@ export function ProductStockQuickView({
   async function saveColorEdit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!colorEditTarget || savingColorEdit) return;
-    const formData = new FormData(event.currentTarget);
+    const formData = getEditFormData(event.currentTarget);
     formData.set("productId", String(productId));
     formData.set("source", colorEditTarget);
     setSavingColorEdit(true);
     setColorEditError(null);
     try {
       const response = await fetch("/api/variants/edit-color", { method: "POST", body: formData });
-      const result = await response.json() as { error?: string; variantIds?: number[]; color?: string; imagePath?: string | null };
+      const result = await response.json() as { error?: string; variantIds?: number[]; color?: string; imagePath?: string | null; price?: number | null };
       if (!response.ok || !result.variantIds || typeof result.color !== "string") {
         setColorEditError(result.error ?? "Ndryshimet nuk u ruajtën.");
         return;
@@ -709,7 +743,7 @@ export function ProductStockQuickView({
       const ids = new Set(result.variantIds);
       const color = result.color;
       setVariantsState((current) => current.map((variant) => ids.has(variant.id)
-        ? { ...variant, color, imagePath: result.imagePath ?? variant.imagePath }
+        ? { ...variant, color, imagePath: result.imagePath ?? variant.imagePath, price: result.price ?? variant.price }
         : variant));
       setColorEditTarget(null);
       setSuccessToast("Ndryshimet e ngjyrës u ruajtën.");
@@ -1095,7 +1129,7 @@ export function ProductStockQuickView({
               <label className="grid min-w-0 flex-1 gap-1 text-sm font-medium text-slate-700">
                 Emri i ngjyrës
                 <input name="name" defaultValue={colorEditTarget} required maxLength={180} disabled={savingColorEdit}
-                  className="w-full min-w-0 rounded-lg border border-slate-200 px-3 py-2 text-base" />
+                  className="w-full min-w-0 max-w-xs rounded-lg border border-slate-200 px-2.5 py-1 text-base sm:text-sm" />
               </label>
             </div>
             <label className="grid gap-1 text-sm font-medium text-slate-700">
@@ -1103,6 +1137,7 @@ export function ProductStockQuickView({
               <input name="image" type="file" accept="image/*" disabled={savingColorEdit}
                 className="w-full min-w-0 text-sm file:mr-2 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-2" />
             </label>
+            <EditPriceField variants={variantsForColorEdit} scope="color" disabled={savingColorEdit} />
             <section className="rounded-xl border border-slate-200 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-slate-950">Stoku sipas numrit</h3>
@@ -1141,13 +1176,14 @@ export function ProductStockQuickView({
             <label className="grid gap-1 text-sm font-medium text-slate-700">
               Emri i modelit
               <input name="name" defaultValue={productName} required maxLength={180} disabled={savingModelEdit}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-base" />
+                className="w-full max-w-xs rounded-lg border border-slate-200 px-2.5 py-1 text-base sm:text-sm" />
             </label>
+            <EditPriceField variants={variantsState} scope="model" disabled={savingModelEdit} />
             {modelEditError ? <p role="alert" className="text-sm text-rose-700">{modelEditError}</p> : null}
             <div className="flex justify-end gap-2">
               <button type="button" disabled={savingModelEdit} onClick={() => setShowModelEditor(false)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm">Anulo</button>
               <button type="submit" disabled={savingModelEdit} className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
-                {savingModelEdit ? "Po ruhet…" : "Ruaj emrin"}
+                {savingModelEdit ? "Po ruhet…" : "Ruaj ndryshimet"}
               </button>
             </div>
           </form>

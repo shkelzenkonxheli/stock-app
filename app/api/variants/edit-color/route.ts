@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser, hasRole } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { ProductImageUploadError, saveProductImage } from "@/lib/product-images";
+import { invalidPriceMessage, parseOptionalPrice } from "../optional-price";
 
 class ColorEditError extends Error {
   constructor(message: string, readonly status: number) {
@@ -27,12 +28,14 @@ export async function POST(request: Request) {
   const source = form.get("source");
   const name = form.get("name");
   const color = typeof name === "string" ? name.trim() : "";
+  const price = parseOptionalPrice(form.get("price"));
   const file = form.get("image");
   const image = file instanceof File && file.size > 0 ? file : null;
   if (!Number.isSafeInteger(productId) || productId <= 0 || productId > 2147483647 ||
       typeof source !== "string" || !source.trim() || !color || color.length > 180) {
     return NextResponse.json({ error: "Shkruaj një emër të vlefshëm për ngjyrën." }, { status: 400 });
   }
+  if (price === undefined) return NextResponse.json({ error: invalidPriceMessage }, { status: 400 });
   if (image && image.size > 4 * 1024 * 1024) {
     return NextResponse.json({ error: "Zgjidh një foto deri në 4 MB." }, { status: 400 });
   }
@@ -94,10 +97,10 @@ export async function POST(request: Request) {
         SELECT id, color, active FROM "Variant" WHERE "productId" = ${productId} ORDER BY id FOR UPDATE
       `;
       const ids = getGroup(variants).map((variant) => variant.id);
-      if (source !== color || imagePath) {
+      if (source !== color || imagePath || price !== null) {
         await tx.variant.updateMany({
           where: { id: { in: ids } },
-          data: { color, ...(imagePath ? { imagePath } : {}) },
+          data: { color, ...(imagePath ? { imagePath } : {}), ...(price !== null ? { price } : {}) },
         });
       }
       return ids;
@@ -106,7 +109,7 @@ export async function POST(request: Request) {
     revalidatePath("/products");
     revalidatePath(`/products/${productId}`);
     revalidatePath("/online-store");
-    return NextResponse.json({ variantIds, color, imagePath });
+    return NextResponse.json({ variantIds, color, imagePath, price: price === null ? null : Number(price) });
   } catch (error) {
     if (error instanceof ColorEditError || error instanceof ProductImageUploadError) {
       return NextResponse.json({ error: error.message }, { status: error instanceof ColorEditError ? error.status : 400 });

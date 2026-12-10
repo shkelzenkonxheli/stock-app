@@ -657,6 +657,7 @@ export default async function ProductsPage({
                                 color: variant.color,
                                 imagePath: variant.imagePath,
                                 stock: getVariantStock(variant),
+                                price: Number(variant.price),
                               }))}
                               selectedWarehouseId={selectedWarehouseId}
                               className="h-full w-full"
@@ -732,6 +733,7 @@ export default async function ProductsPage({
                             color: variant.color,
                             imagePath: variant.imagePath,
                             stock: getVariantStock(variant),
+                            price: Number(variant.price),
                           }))}
                           selectedWarehouseId={selectedWarehouseId}
                           showImageButton={false}
@@ -852,6 +854,7 @@ export default async function ProductsPage({
                                     color: variant.color,
                                     imagePath: variant.imagePath,
                                     stock: getVariantStock(variant),
+                                    price: Number(variant.price),
                                   }))}
                                   selectedWarehouseId={selectedWarehouseId}
                                   className="h-full w-full"
@@ -946,6 +949,7 @@ export default async function ProductsPage({
                                   color: variant.color,
                                   imagePath: variant.imagePath,
                                   stock: getVariantStock(variant),
+                                  price: Number(variant.price),
                                 }))}
                                 selectedWarehouseId={selectedWarehouseId}
                                 showImageButton={false}

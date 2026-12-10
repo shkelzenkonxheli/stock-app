@@ -2,6 +2,7 @@ import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { getCurrentUser, hasRole } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { invalidPriceMessage, parseOptionalPrice } from "@/app/api/variants/optional-price";
 
 export async function POST(request: Request) {
   const user = await getCurrentUser();
@@ -12,28 +13,37 @@ export async function POST(request: Request) {
   const data = await request.json().catch(() => null);
   const id = data?.productId;
   const name = typeof data?.name === "string" ? data.name.trim() : "";
+  const price = parseOptionalPrice(data?.price);
   if (!Number.isSafeInteger(id) || id <= 0 || id > 2147483647 || !name || name.length > 180) {
     return NextResponse.json({ error: "Shkruaj një emër të vlefshëm për modelin." }, { status: 400 });
   }
+  if (price === undefined) return NextResponse.json({ error: invalidPriceMessage }, { status: 400 });
 
   const result = await prisma.$transaction(async (tx) => {
-    const product = await tx.product.findUnique({ where: { id }, select: { name: true, brand: true } });
+    const [product] = await tx.$queryRaw<{ name: string; brand: string }[]>`
+      SELECT name, brand FROM "Product" WHERE id = ${id} FOR UPDATE
+    `;
     if (!product) return "missing";
-    if (product.name === name) return "saved";
-    if (product.name !== data.previousName) return "stale";
+    if (product.name !== name) {
+      if (product.name !== data.previousName) return "stale";
 
-    const duplicate = await tx.product.findFirst({
-      where: {
-        id: { not: id },
-        brand: { equals: product.brand, mode: "insensitive" },
-        name: { equals: name, mode: "insensitive" },
-      },
-      select: { id: true },
-    });
-    if (duplicate) return "duplicate";
+      const duplicate = await tx.product.findFirst({
+        where: {
+          id: { not: id },
+          brand: { equals: product.brand, mode: "insensitive" },
+          name: { equals: name, mode: "insensitive" },
+        },
+        select: { id: true },
+      });
+      if (duplicate) return "duplicate";
+      await tx.product.update({ where: { id }, data: { name } });
+    }
 
-    const updated = await tx.product.updateMany({ where: { id, ...product }, data: { name } });
-    return updated.count === 1 ? "saved" : "stale";
+    if (price !== null) {
+      await tx.$queryRaw`SELECT id FROM "Variant" WHERE "productId" = ${id} ORDER BY id FOR UPDATE`;
+      await tx.variant.updateMany({ where: { productId: id }, data: { price } });
+    }
+    return "saved";
   });
   if (result === "missing") return NextResponse.json({ error: "Modeli nuk u gjet." }, { status: 404 });
   if (result === "stale") return NextResponse.json({ error: "Emri ka ndryshuar. Rifresko produktin." }, { status: 409 });
@@ -43,5 +53,5 @@ export async function POST(request: Request) {
   revalidatePath("/products");
   revalidatePath(`/products/${id}`);
   revalidatePath("/online-store");
-  return NextResponse.json({ name });
+  return NextResponse.json({ name, price: price === null ? null : Number(price) });
 }
