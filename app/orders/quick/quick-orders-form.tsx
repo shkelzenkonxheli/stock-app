@@ -270,9 +270,8 @@ export function QuickOrdersForm({
       const variantId = Number(row.variantId);
       const product = products.find((item) => item.id === productId) ?? null;
       const variant =
-        Object.values(variantsByProduct)
-          .flat()
-          .find((item) => item.id === variantId) ?? null;
+        variantsByProduct[`${selectedWarehouseId}:${productId}`]
+          ?.find((item) => item.id === variantId) ?? null;
 
       if (!product || !variant) {
         return null;
@@ -363,9 +362,8 @@ export function QuickOrdersForm({
       return;
     }
 
-    const variant = Object.values(variantsByProduct)
-      .flat()
-      .find((item) => item.id === Number(selectedRow.variantId));
+    const variant = variantsByProduct[`${selectedWarehouseId}:${selectedRow.productId}`]
+      ?.find((item) => item.id === Number(selectedRow.variantId));
     const currentQuantity = Number(selectedRow.quantity) || 1;
     const nextQuantity = Math.max(1, currentQuantity + delta);
 

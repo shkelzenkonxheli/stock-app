@@ -411,7 +411,6 @@ export function OrderForm({
     });
   };
 
-  const allLoadedVariants = Object.values(variantsByProduct).flat();
   const warehouseProducts = selectedWarehouseId
     ? products.filter((product) =>
         product.warehouseIds.includes(selectedWarehouseId),
@@ -424,7 +423,7 @@ export function OrderForm({
   const selectedItems = rows
     .filter((row) => row.committed)
     .map((row) => {
-      const variant = allLoadedVariants.find(
+      const variant = variantsByProduct[`${selectedWarehouseId}:${row.productId}`]?.find(
         (item) => item.id === Number(row.variantId),
       );
 
