@@ -2,6 +2,7 @@ import Link from "next/link";
 import { hasRole, requireUser } from "@/lib/auth";
 import { LOW_STOCK_THRESHOLD } from "@/lib/inventory";
 import { prisma } from "@/lib/prisma";
+import { resolveWarehouseStock } from "@/lib/stock-levels";
 
 export const metadata = {
   title: "Dashboard",
@@ -141,21 +142,17 @@ export default async function Home() {
 
   const [
     totalProducts,
-    totalStockValueData,
-    lowStockCount,
+    stockVariants,
     ordersToday,
     recentMovements,
   ] = await Promise.all([
     prisma.product.count(),
     prisma.variant.findMany({
-      select: { stock: true, price: true },
-    }),
-    prisma.variant.count({
-      where: {
-        stock: {
-          gt: 0,
-          lte: LOW_STOCK_THRESHOLD,
-        },
+      where: { active: true },
+      select: {
+        stock: true,
+        price: true,
+        stockLevels: { select: { warehouseId: true, quantity: true } },
       },
     }),
     prisma.order.count({
@@ -191,14 +188,16 @@ export default async function Home() {
     }),
   ]);
 
-  const totalStockValue = totalStockValueData.reduce(
-    (sum, variant) => sum + Number(variant.price) * variant.stock,
-    0,
-  );
-  const totalStockUnits = totalStockValueData.reduce(
-    (sum, variant) => sum + variant.stock,
-    0,
-  );
+  let totalStockValue = 0;
+  let totalStockUnits = 0;
+  let lowStockCount = 0;
+  for (const variant of stockVariants) {
+    const quantity = resolveWarehouseStock(variant.stockLevels, variant.stock);
+    if (quantity <= 0) continue;
+    totalStockUnits += quantity;
+    totalStockValue += Number(variant.price) * quantity;
+    if (quantity <= LOW_STOCK_THRESHOLD) lowStockCount++;
+  }
 
   const tiles: ActionTile[] = [
     {
@@ -214,6 +213,19 @@ export default async function Home() {
           className="h-6 w-6 fill-none stroke-current stroke-[1.8]"
         >
           <path d="M7 4h10v4H7zM6 10h12v10H6z" />
+        </svg>
+      ),
+    },
+    {
+      title: "Online Store",
+      subtitle: "Menaxho produktet, ofertat dhe bannerët e dyqanit online.",
+      href: "/online-store",
+      accent: "bg-[linear-gradient(135deg,#334155_0%,#0f172a_100%)]",
+      pill: "Dyqani online",
+      visible: canManageInventory,
+      icon: (
+        <svg viewBox="0 0 24 24" className="h-6 w-6 fill-none stroke-current stroke-[1.8]">
+          <path d="M4 10h16l-2-5H6zm1 0v9h14v-9M9 19v-5h6v5" />
         </svg>
       ),
     },

@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useRef, useState } from "react";
 import Image from "next/image";
 import { saveOnlineStore, uploadBanner } from "./actions";
 import { HomeCollectionsPanel } from "./home-collections-panel";
@@ -33,6 +33,58 @@ function isCloudinary(url: string | null): url is string {
   return !!url && url.startsWith("https://res.cloudinary.com/");
 }
 
+function BrandFilters({ brands, selected, onSelect }: {
+  brands: string[];
+  selected: string;
+  onSelect: (brand: string) => void;
+}) {
+  const row = useRef<HTMLDivElement>(null);
+  const brandButtons = useRef(new Map<string, HTMLButtonElement>());
+
+  function selectBrand(brand: string) {
+    onSelect(brand);
+    const list = row.current;
+    const button = brandButtons.current.get(brand);
+    if (list && button) {
+      const viewport = list.getBoundingClientRect();
+      const bounds = button.getBoundingClientRect();
+      if (bounds.left < viewport.left || bounds.right > viewport.right) {
+        list.scrollBy({ left: bounds.left - viewport.left, behavior: "smooth" });
+      }
+    }
+  }
+
+  return (
+    <div className="mb-4">
+      <div className="flex items-center gap-2">
+        <button type="button" aria-label="Markat majtas" className={control + " hidden shrink-0 md:inline-flex"}
+          onClick={() => row.current?.scrollBy({ left: -row.current.clientWidth, behavior: "smooth" })}>
+          <span aria-hidden="true">‹</span>
+        </button>
+        <div ref={row} role="group" aria-label="Filtro sipas markës"
+          className="flex min-w-0 flex-1 gap-2 overflow-x-auto p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {["", ...brands].map((brand) => (
+            <button key={brand} type="button" aria-pressed={selected === brand}
+              ref={(button) => {
+                if (button) brandButtons.current.set(brand, button);
+                else brandButtons.current.delete(brand);
+              }}
+              onClick={() => selectBrand(brand)}
+              className={`shrink-0 whitespace-nowrap rounded-full px-3 py-2 text-sm font-medium ${selected === brand ? "bg-neutral-950 text-white" : "bg-neutral-100 text-neutral-700 hover:bg-neutral-200"}`}
+            >
+              {brand || "Të gjitha"}
+            </button>
+          ))}
+        </div>
+        <button type="button" aria-label="Markat djathtas" className={control + " hidden shrink-0 md:inline-flex"}
+          onClick={() => row.current?.scrollBy({ left: row.current.clientWidth, behavior: "smooth" })}>
+          <span aria-hidden="true">›</span>
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function StoreForm({ products, warehouses, initial }: Props) {
   const [result, save, pending] = useActionState(saveOnlineStore, { error: false, message: "" });
   const [tab, setTab] = useState<(typeof tabs)[number]["id"]>("products");
@@ -52,7 +104,6 @@ export function StoreForm({ products, warehouses, initial }: Props) {
   const [query, setQuery] = useState("");
   const [brandFilter, setBrandFilter] = useState("");
   const [depotFilter, setDepotFilter] = useState("");
-  const [includeZeroStock, setIncludeZeroStock] = useState(false);
   const [filter, setFilter] = useState("all");
   const visible = new Set(published);
   const highlighted = new Set(Object.values(collections).flat());
@@ -61,8 +112,19 @@ export function StoreForm({ products, warehouses, initial }: Props) {
   const namedWarehouses = warehouses.filter(({ name }) => /^(lipjan|prishtin[ëa]?)$/i.test(name.trim()));
   const onlineWarehouses = namedWarehouses.length ? namedWarehouses : warehouses.filter(({ id }) => id === Number(warehouse));
   const isPublished = (id: number, key: string) => colorSelections[id]?.includes(key) ?? false;
-  const shown = products.flatMap(({ id, name, brand, colors }) => colors.map((color) => ({ id, name, brand, ...color }))).filter(({ id, name, brand, key, label, stock }) =>
-    (includeZeroStock || Object.values(stock).some((quantity) => quantity > 0)) &&
+  const stockedModelsByBrand = new Map<string, number>();
+  const stockedCards = products.flatMap(({ id, name, brand, colors }) => {
+    const stockedColors = colors.filter(({ onlineStock }) => onlineStock > 0);
+    if (stockedColors.length) {
+      stockedModelsByBrand.set(brand, (stockedModelsByBrand.get(brand) ?? 0) + 1);
+    }
+    return stockedColors.map((color) => ({ id, name, brand, ...color }));
+  });
+  const productBrands = [...brands].sort((a, b) =>
+    (stockedModelsByBrand.get(b) ?? 0) - (stockedModelsByBrand.get(a) ?? 0) ||
+    a.localeCompare(b, "sq"),
+  );
+  const shown = stockedCards.filter(({ id, name, brand, key, label, stock }) =>
     (!brandFilter || brand === brandFilter) && (!depotFilter || (stock[Number(depotFilter)] ?? 0) > 0) &&
     (filter === "all" || (filter === "featured" ? highlighted.has(id) && isPublished(id, key) : isPublished(id, key) === (filter === "published"))) &&
     (name + " " + brand + " " + label).toLocaleLowerCase("sq").includes(search),
@@ -140,14 +202,11 @@ export function StoreForm({ products, warehouses, initial }: Props) {
       </button>
     </div>
     {result.message && <p role={result.error ? "alert" : "status"} className={result.error ? "text-sm text-red-700" : "text-sm text-neutral-600"}>{result.message}</p>}
-    <fieldset disabled={pending}>
+    <fieldset disabled={pending} className="min-w-0">
       {tab === "products" && <section>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap gap-2">
             <input className={field + " sm:w-64"} aria-label="Kërko model, markë ose ngjyrë" type="search" placeholder="Kërko model, markë ose ngjyrë" value={query} onChange={(e) => setQuery(e.target.value)} />
-            <select className={field + " sm:w-auto"} aria-label="Marka" value={brandFilter} onChange={(e) => setBrandFilter(e.target.value)}>
-              <option value="">Të gjitha markat</option>{brands.map((brand) => <option key={brand}>{brand}</option>)}
-            </select>
             <select className={field + " sm:w-auto"} aria-label="Depoja" value={depotFilter} onChange={(e) => setDepotFilter(e.target.value)}>
               <option value="">Të dy depot</option>{onlineWarehouses.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
             </select>
@@ -157,12 +216,7 @@ export function StoreForm({ products, warehouses, initial }: Props) {
           </div>
           <p className="text-sm text-neutral-600">{Object.values(colorSelections).flat().length} ngjyra në web · {highlighted.size} modele në koleksione</p>
         </div>
-        <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-neutral-600">
-          <span>{shown.length} rezultate</span>
-          <label className="flex items-center gap-2"><input type="checkbox" checked={includeZeroStock} onChange={(event) => setIncludeZeroStock(event.target.checked)} /> Shfaq edhe pa stok</label>
-          <button type="button" className={control} disabled={!shown.some(({ id, key, eligible }) => eligible && !isPublished(id, key))} onClick={() => setPublication(shown, true)}>Publiko rezultatet</button>
-          <button type="button" className={control} disabled={!shown.some(({ id, key }) => isPublished(id, key))} onClick={() => setPublication(shown, false)}>Fshihi rezultatet</button>
-        </div>
+        <BrandFilters brands={productBrands} selected={brandFilter} onSelect={setBrandFilter} />
         {!shown.length && <p className="rounded-lg bg-neutral-100 p-4 text-sm text-neutral-600">Nuk u gjet asnjë produkt.</p>}
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
           {shown.map((card) => {

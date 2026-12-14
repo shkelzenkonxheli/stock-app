@@ -3,7 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Geist, Geist_Mono } from "next/font/google";
 import { logout } from "@/app/actions/auth";
-import { AppShellNav } from "@/app/components/app-shell-nav";
+import { AppShellNav, MobileShellNav } from "@/app/components/app-shell-nav";
 import { getCurrentUser, hasRole } from "@/lib/auth";
 import "./globals.css";
 
@@ -234,12 +234,13 @@ export default async function RootLayout({
               <div className="flex min-w-0 flex-1 flex-col">
                 <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/92 backdrop-blur print:hidden">
                   <div className="flex items-center justify-between gap-4 px-4 py-4 sm:px-6 lg:px-8">
-                    <div className="flex min-w-0 items-center gap-3 xl:hidden">
+                    <div className="flex min-w-0 items-center gap-2 xl:hidden">
+                      <MobileShellNav items={navItems} />
                       <Link
                         href="/"
                         className="flex min-w-0 items-center gap-3 text-lg font-semibold tracking-tight text-slate-950"
                       >
-                        <span className="relative h-10 w-10 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                        <span className="relative h-10 w-10 shrink-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
                           <Image
                             src="/logo.jpg"
                             alt="Logo"
@@ -275,7 +276,7 @@ export default async function RootLayout({
                           </svg>
                         </button>
                       </form>
-                      <div className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white px-3 py-2 shadow-sm">
+                      <div className="hidden items-center gap-3 rounded-2xl border border-slate-200 bg-white px-3 py-2 shadow-sm sm:flex">
                         <span className="flex h-9 w-9 items-center justify-center rounded-full bg-slate-950 text-xs font-semibold text-white">
                           {userInitials(currentUser.name)}
                         </span>

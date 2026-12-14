@@ -13,9 +13,13 @@ type Props = {
 
 export function HomeCollectionsPanel({ products, value, onChange, brandOptions }: Props) {
   const [active, setActive] = useState<keyof HomeCollections>("new");
-  const ids = value[active];
-  const byId = new Map(products.map((product) => [product.id, product]));
-  const setIds = (next: number[]) => onChange({ ...value, [active]: next });
+  const stockedProducts = products.filter(({ inStockPriceCents }) => inStockPriceCents !== null);
+  const byId = new Map(stockedProducts.map((product) => [product.id, product]));
+  const ids = value[active].filter((id) => byId.has(id));
+  const setIds = (next: number[]) => {
+    const unavailable = value[active].filter((id) => !byId.has(id));
+    onChange({ ...value, [active]: [...next, ...unavailable].slice(0, 4) });
+  };
   function move(index: number, offset: number) {
     const updated = [...ids];
     [updated[index], updated[index + offset]] = [updated[index + offset], updated[index]];
@@ -29,11 +33,11 @@ export function HomeCollectionsPanel({ products, value, onChange, brandOptions }
     <nav aria-label="Zgjidh koleksionin" className="flex flex-wrap gap-2">
       {homeCollectionList.map(({ key, title }) => <button key={key} type="button" aria-pressed={active === key} onClick={() => setActive(key)}
         className={`rounded-lg border px-3 py-2 text-sm font-medium ${active === key ? "border-neutral-950 bg-neutral-950 text-white" : "border-neutral-200"}`}>
-        {title} <span className="ml-1">{value[key].length}/4</span>
+        {title} <span className="ml-1">{value[key].filter((id) => byId.has(id)).length}/4</span>
       </button>)}
     </nav>
     <div className="grid gap-5 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-      <ProductSelection brandOptions={brandOptions} key={active} products={products} ids={ids} onChange={setIds} limit={4} />
+      <ProductSelection brandOptions={brandOptions} key={active} products={stockedProducts} ids={ids} onChange={setIds} limit={4} />
       <div>
         <h3 className="mb-2 text-sm font-semibold">Rendi në ballinë</h3>
         {!ids.length && <p className="text-sm text-neutral-600">Zgjidh modelet që do të shfaqen.</p>}
