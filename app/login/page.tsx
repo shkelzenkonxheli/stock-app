@@ -2,7 +2,8 @@ import Image from "next/image";
 import { redirect } from "next/navigation";
 import { FlashMessage } from "@/app/components/flash-message";
 import { prisma } from "@/lib/prisma";
-import { createSession, getCurrentUser } from "@/lib/auth";
+import { createSession, getSessionUser } from "@/lib/auth";
+import { staffEmail } from "@/lib/account-login";
 import { verifyPassword } from "@/lib/password";
 
 export const metadata = {
@@ -12,13 +13,15 @@ export const metadata = {
 type LoginPageProps = {
   searchParams?: Promise<{
     error?: string;
+    passwordChanged?: string;
   }>;
 };
 
 async function login(formData: FormData) {
   "use server";
 
-  const email = formData.get("email")?.toString().trim().toLowerCase();
+  const loginName = formData.get("email")?.toString().trim().toLowerCase() ?? "";
+  const email = loginName.includes("@") ? loginName : staffEmail(loginName);
   const password = formData.get("password")?.toString();
 
   if (!email || !password) {
@@ -39,8 +42,8 @@ async function login(formData: FormData) {
     redirect("/login?error=credentials");
   }
 
-  await createSession(user.id);
-  redirect("/");
+  if (!(await createSession(user.id, user.passwordHash))) redirect("/login?error=credentials");
+  redirect(user.mustChangePassword ? "/password" : "/");
 }
 
 function getErrorMessage(error?: string) {
@@ -55,10 +58,10 @@ function getErrorMessage(error?: string) {
 }
 
 export default async function LoginPage({ searchParams }: LoginPageProps) {
-  const currentUser = await getCurrentUser();
+  const currentUser = await getSessionUser();
 
   if (currentUser) {
-    redirect("/");
+    redirect(currentUser.mustChangePassword ? "/password" : "/");
   }
 
   const usersCount = await prisma.user.count();
@@ -100,6 +103,9 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
             Login
           </h1>
 
+          {resolvedSearchParams?.passwordChanged === "1" && (
+            <p role="status" className="mt-4 text-sm text-emerald-700">Fjalëkalimi u ndryshua. Kyçu me fjalëkalimin e ri.</p>
+          )}
           {errorMessage ? (
             <FlashMessage
               type="error"
@@ -114,12 +120,12 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
                 htmlFor="email"
                 className="block text-sm font-medium text-slate-800"
               >
-                Email
+                Përdoruesi ose emaili
               </label>
               <input
                 id="email"
                 name="email"
-                type="email"
+                type="text" autoCapitalize="none"
                 className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none transition focus:border-slate-900 focus:ring-4 focus:ring-slate-200"
                 placeholder="admin@stockapp.com"
               />

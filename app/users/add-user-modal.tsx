@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { STAFF_EMAIL_DOMAIN } from "@/lib/account-login";
 import { useRouter } from "next/navigation";
 
 type AddUserModalProps = {
@@ -101,16 +102,15 @@ export function AddUserModal({ action, open, message }: AddUserModalProps) {
             </div>
 
             <div className="space-y-2">
-              <label htmlFor="email" className="block text-sm font-medium text-slate-800">
-                Email
+              <label htmlFor="username" className="block text-sm font-medium text-slate-800">
+                Përdoruesi
               </label>
-              <input
-                id="email"
-                name="email"
-                type="email"
-                className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none transition focus:border-slate-900 focus:ring-4 focus:ring-slate-200"
-                placeholder="user@stockapp.com"
-              />
+              <div className="flex items-center overflow-hidden rounded-xl border border-slate-300 bg-white focus-within:ring-2 focus-within:ring-slate-400">
+                <input id="username" name="username" type="text" required maxLength={63}
+                  autoCapitalize="none" spellCheck={false} pattern="[a-zA-Z0-9][a-zA-Z0-9._\-]{0,62}"
+                  className="min-w-0 flex-1 px-3 py-2.5 outline-none" placeholder="ardit" />
+                <span className="shrink-0 border-l border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-600">@{STAFF_EMAIL_DOMAIN}</span>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
@@ -119,14 +119,15 @@ export function AddUserModal({ action, open, message }: AddUserModalProps) {
                   htmlFor="password"
                   className="block text-sm font-medium text-slate-800"
                 >
-                  Password
+                  Fjalëkalimi i përkohshëm
                 </label>
                 <input
                   id="password"
                   name="password"
                   type="password"
                   className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none transition focus:border-slate-900 focus:ring-4 focus:ring-slate-200"
-                  placeholder="Minimum 6 karaktere"
+                  required minLength={8} maxLength={128} autoComplete="new-password"
+                  placeholder="Të paktën 8 karaktere"
                 />
               </div>
 

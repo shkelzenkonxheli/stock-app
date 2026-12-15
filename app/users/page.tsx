@@ -4,6 +4,7 @@ import { ConfirmActionForm } from "@/app/components/confirm-action-form";
 import { FlashMessage } from "@/app/components/flash-message";
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/auth";
+import { staffEmail } from "@/lib/account-login";
 import { hashPassword } from "@/lib/password";
 import { AddUserModal } from "./add-user-modal";
 import { EditUserModal } from "./edit-user-modal";
@@ -29,7 +30,7 @@ async function createUser(formData: FormData) {
   await requireRole(["SUPER_ADMIN"]);
 
   const name = formData.get("name")?.toString().trim();
-  const email = formData.get("email")?.toString().trim().toLowerCase();
+  const email = staffEmail(formData.get("username")?.toString() ?? "");
   const password = formData.get("password")?.toString();
   const role = formData.get("role")?.toString() as
     | "SUPER_ADMIN"
@@ -37,8 +38,8 @@ async function createUser(formData: FormData) {
     | "WAREHOUSE"
     | undefined;
 
-  if (!name || !email || !password || password.length < 6 || !role) {
-    redirect("/users?error=validation");
+  if (!name || !email || !password || (password.length < 8 || password.length > 128) || !role) {
+    redirect("/users?add=1&error=validation");
   }
 
   const existingUser = await prisma.user.findUnique({
@@ -46,7 +47,7 @@ async function createUser(formData: FormData) {
   });
 
   if (existingUser) {
-    redirect("/users?error=email");
+    redirect("/users?add=1&error=email");
   }
 
   const passwordHash = await hashPassword(password);
@@ -56,6 +57,7 @@ async function createUser(formData: FormData) {
       name,
       email,
       passwordHash,
+      mustChangePassword: true,
       role,
     },
   });
@@ -131,7 +133,7 @@ async function resetUserPassword(formData: FormData) {
   const userId = Number(formData.get("userId"));
   const password = formData.get("password")?.toString();
 
-  if (!userId || !password || password.length < 6) {
+  if (!userId || !password || password.length < 8 || password.length > 128) {
     redirect(`/users?error=password&reset=${userId}`);
   }
 
@@ -146,10 +148,10 @@ async function resetUserPassword(formData: FormData) {
 
   const passwordHash = await hashPassword(password);
 
-  await prisma.user.update({
-    where: { id: userId },
-    data: { passwordHash },
-  });
+  await prisma.$transaction([
+    prisma.user.update({ where: { id: userId }, data: { passwordHash, mustChangePassword: true } }),
+    prisma.session.deleteMany({ where: { userId } }),
+  ]);
 
   redirect("/users?success=password-reset");
 }
@@ -201,7 +203,7 @@ function getMessage(error?: string, success?: string) {
   if (error === "validation") {
     return {
       type: "error" as const,
-      text: "Ploteso te gjitha fushat dhe vendos password me te pakten 6 karaktere.",
+      text: "Ploteso te gjitha fushat dhe vendos password me te pakten 8 karaktere.",
     };
   }
 
@@ -215,7 +217,7 @@ function getMessage(error?: string, success?: string) {
   if (error === "password") {
     return {
       type: "error" as const,
-      text: "Password duhet te kete te pakten 6 karaktere.",
+      text: "Password duhet te kete te pakten 8 karaktere.",
     };
   }
 

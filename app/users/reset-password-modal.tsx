@@ -91,9 +91,9 @@ export function ResetPasswordModal({
               <input
                 id="reset-password"
                 name="password"
-                type="password"
+                type="password" autoComplete="new-password" required minLength={8} maxLength={128}
                 className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none transition focus:border-slate-900 focus:ring-4 focus:ring-slate-200"
-                placeholder="Minimum 6 karaktere"
+                placeholder="Minimum 8 karaktere"
               />
             </div>
 

@@ -2,6 +2,7 @@
 
 import { useId, useRef, useState } from "react";
 import { UploadedImage } from "@/app/components/uploaded-image";
+import { onlineOrderPrefix } from "./online-order";
 
 type OrderItem = {
   id: number;
@@ -61,6 +62,11 @@ export function OrderDetailsModal({
   const [copyStatus, setCopyStatus] = useState("");
   const canContact = /^\+?[1-9]\d{6,14}$/.test(phone);
   const sms = orderSms(customerName, orderId, items);
+  const isOnline = notes?.startsWith(onlineOrderPrefix);
+  const encodedMessage = encodeURIComponent(sms);
+  const whatsappUrl = canContact && phone.startsWith("+")
+    ? "https://wa.me/" + phone.slice(1) + "?text=" + encodedMessage
+    : null;
 
   async function copySms() {
     try {
@@ -129,7 +135,7 @@ export function OrderDetailsModal({
               {canContact && (
                 <div className="mt-2 flex flex-wrap justify-center gap-3 text-xs font-semibold">
                   <a className="underline" href={"tel:" + phone}>Telefono</a>
-                  {phone.startsWith("+") && <a className="underline" href={"https://wa.me/" + phone.slice(1)} target="_blank" rel="noopener noreferrer">WhatsApp</a>}
+                  {!isOnline && phone.startsWith("+") && <a className="underline" href={"https://wa.me/" + phone.slice(1)} target="_blank" rel="noopener noreferrer">WhatsApp</a>}
                 </div>
               )}
             </div>
@@ -148,9 +154,9 @@ export function OrderDetailsModal({
         <div className="space-y-5 px-5 py-5 sm:px-6">
           {canContact && (
             <details className="rounded-2xl border border-slate-200 bg-slate-50/70 px-4 py-3">
-              <summary className="cursor-pointer text-sm font-semibold text-slate-950">Dërgo SMS</summary>
+              <summary className="cursor-pointer text-sm font-semibold text-slate-950">{isOnline ? "Kontakto klientin" : "Dërgo SMS"}</summary>
               <div className="mt-3 space-y-3">
-                <label htmlFor={smsId} className="block text-sm font-medium text-slate-700">Teksti i SMS-it</label>
+                <label htmlFor={smsId} className="block text-sm font-medium text-slate-700">{isOnline ? "Mesazhi për konfirmim" : "Teksti i SMS-it"}</label>
                 <textarea
                   id={smsId}
                   ref={smsRef}
@@ -163,9 +169,14 @@ export function OrderDetailsModal({
                   <button type="button" onClick={copySms} className="rounded-xl border border-slate-200 bg-white px-3 py-2">
                     Kopjo tekstin
                   </button>
-                  <a className="rounded-xl bg-slate-900 px-3 py-2 text-white" href={"sms:" + phone + "?body=" + encodeURIComponent(sms)}>
+                  <a className="rounded-xl bg-slate-900 px-3 py-2 text-white" href={"sms:" + phone + "?body=" + encodedMessage}>
                     Hap SMS
                   </a>
+                  {isOnline && whatsappUrl && (
+                    <a className="rounded-xl border border-slate-200 bg-white px-3 py-2" href={whatsappUrl} target="_blank" rel="noopener noreferrer">
+                      Hap WhatsApp
+                    </a>
+                  )}
                 </div>
                 <p className="text-sm text-slate-600">Nëse SMS-i hapet bosh, ngjite tekstin e kopjuar.</p>
                 <p role="status" className="empty:hidden text-sm text-slate-700">{copyStatus}</p>

@@ -8,15 +8,15 @@ if (!connectionString) {
   throw new Error("DATABASE_URL is not set.");
 }
 
-const adapter = new PrismaPg(new Pool({ connectionString }));
-
 const globalForPrisma = globalThis as unknown as {
-  prisma: PrismaClient | undefined;
+  prismaCache?: { client: PrismaClient; constructor: typeof PrismaClient };
 };
 
-export const prisma =
-  globalForPrisma.prisma ?? new PrismaClient({ adapter });
+const cached = globalForPrisma.prismaCache;
+export const prisma = cached?.constructor === PrismaClient
+  ? cached.client
+  : new PrismaClient({ adapter: new PrismaPg(new Pool({ connectionString })) });
 
 if (process.env.NODE_ENV !== "production") {
-  globalForPrisma.prisma = prisma;
+  globalForPrisma.prismaCache = { client: prisma, constructor: PrismaClient };
 }

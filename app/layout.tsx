@@ -181,6 +181,16 @@ export default async function RootLayout({
               },
             ]
           : []),
+        {
+          href: "/password",
+          label: "Fjalëkalimi",
+          icon: (
+            <svg viewBox="0 0 24 24" className="h-4 w-4 fill-none stroke-current stroke-[1.8]" aria-hidden="true">
+              <rect x="5" y="10" width="14" height="10" rx="2" />
+              <path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v2" />
+            </svg>
+          ),
+        },
       ]
     : [];
 

@@ -15,7 +15,7 @@ export type AuthUser = {
   role: UserRole;
 };
 
-export async function getCurrentUser(): Promise<AuthUser | null> {
+export async function getSessionUser(): Promise<(AuthUser & { mustChangePassword: boolean }) | null> {
   const cookieStore = await cookies();
   const sessionToken = cookieStore.get(SESSION_COOKIE)?.value;
 
@@ -42,15 +42,23 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
     name: session.user.name,
     email: session.user.email,
     role: session.user.role,
+    mustChangePassword: session.user.mustChangePassword,
   };
 }
 
+export async function getCurrentUser(): Promise<AuthUser | null> {
+  const user = await getSessionUser();
+  return user && !user.mustChangePassword ? user : null;
+}
+
 export async function requireUser() {
-  const user = await getCurrentUser();
+  const user = await getSessionUser();
 
   if (!user) {
     redirect("/login");
   }
+
+  if (user.mustChangePassword) redirect("/password");
 
   return user;
 }
@@ -71,17 +79,19 @@ export function hasRole(user: AuthUser, roles: UserRole[]) {
   return roles.includes(user.role);
 }
 
-export async function createSession(userId: number) {
+export async function createSession(userId: number, authenticatedHash?: string) {
   const token = randomBytes(32).toString("hex");
   const expiresAt = new Date(Date.now() + SESSION_DURATION_MS);
 
-  await prisma.session.create({
-    data: {
-      token,
-      userId,
-      expiresAt,
-    },
+  const created = await prisma.$transaction(async (tx) => {
+    if (authenticatedHash !== undefined) {
+      const [user] = await tx.$queryRaw<{ passwordHash: string }[]>`SELECT "passwordHash" FROM "User" WHERE id = ${userId} FOR UPDATE`;
+      if (user?.passwordHash !== authenticatedHash) return false;
+    }
+    await tx.session.create({ data: { token, userId, expiresAt } });
+    return true;
   });
+  if (!created) return false;
 
   const cookieStore = await cookies();
 
@@ -92,6 +102,7 @@ export async function createSession(userId: number) {
     expires: expiresAt,
     path: "/",
   });
+  return true;
 }
 
 export async function destroySession() {
