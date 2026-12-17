@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ProductModelPicker } from "@/app/components/product-model-picker";
+import { useDialogFocus } from "@/app/components/use-dialog-focus";
 import { UploadedImage } from "@/app/components/uploaded-image";
 import { getStockTone } from "@/lib/inventory";
 
@@ -56,6 +57,8 @@ export function TransferStockForm({
   const [quantities, setQuantities] = useState<Record<number, string>>({});
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const [variantPickerOpen, setVariantPickerOpen] = useState(false);
+  const photoDialogRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(photoDialogRef, variantPickerOpen);
   const [pendingVariantPickerOpen, setPendingVariantPickerOpen] = useState(false);
 
   useEffect(() => {
@@ -437,10 +440,18 @@ export function TransferStockForm({
                 setVariantPickerOpen(false);
                 setPendingVariantPickerOpen(false);
               }}
-              className="absolute inset-0"
+              className="absolute inset-0" tabIndex={-1}
               aria-label="Mbyll zgjedhjen e fotos"
             />
-            <div className="relative z-[116] flex max-h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-[26px] border border-slate-200 bg-white shadow-[0_24px_80px_rgba(15,23,42,0.22)]">
+            <div ref={photoDialogRef} role="dialog" aria-modal="true" aria-label="Zgjidh foton"
+              onKeyDown={(event) => {
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  setVariantPickerOpen(false);
+                  setPendingVariantPickerOpen(false);
+                }
+              }}
+              className="relative z-[116] flex max-h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-[26px] border border-slate-200 bg-white shadow-[0_24px_80px_rgba(15,23,42,0.22)]">
               <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4">
                 <div className="flex items-center gap-3">
                   <button
