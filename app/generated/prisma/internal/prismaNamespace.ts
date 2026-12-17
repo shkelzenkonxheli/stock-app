@@ -393,7 +393,8 @@ export const ModelName = {
   Order: 'Order',
   OrderItem: 'OrderItem',
   User: 'User',
-  Session: 'Session'
+  Session: 'Session',
+  StockSubmission: 'StockSubmission'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -409,7 +410,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "product" | "variant" | "stockMovement" | "warehouse" | "stockLevel" | "stockTransfer" | "order" | "orderItem" | "user" | "session"
+    modelProps: "product" | "variant" | "stockMovement" | "warehouse" | "stockLevel" | "stockTransfer" | "order" | "orderItem" | "user" | "session" | "stockSubmission"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -1153,6 +1154,80 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    StockSubmission: {
+      payload: Prisma.$StockSubmissionPayload<ExtArgs>
+      fields: Prisma.StockSubmissionFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.StockSubmissionFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StockSubmissionPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.StockSubmissionFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StockSubmissionPayload>
+        }
+        findFirst: {
+          args: Prisma.StockSubmissionFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StockSubmissionPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.StockSubmissionFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StockSubmissionPayload>
+        }
+        findMany: {
+          args: Prisma.StockSubmissionFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StockSubmissionPayload>[]
+        }
+        create: {
+          args: Prisma.StockSubmissionCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StockSubmissionPayload>
+        }
+        createMany: {
+          args: Prisma.StockSubmissionCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.StockSubmissionCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StockSubmissionPayload>[]
+        }
+        delete: {
+          args: Prisma.StockSubmissionDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StockSubmissionPayload>
+        }
+        update: {
+          args: Prisma.StockSubmissionUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StockSubmissionPayload>
+        }
+        deleteMany: {
+          args: Prisma.StockSubmissionDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.StockSubmissionUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.StockSubmissionUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StockSubmissionPayload>[]
+        }
+        upsert: {
+          args: Prisma.StockSubmissionUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$StockSubmissionPayload>
+        }
+        aggregate: {
+          args: Prisma.StockSubmissionAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateStockSubmission>
+        }
+        groupBy: {
+          args: Prisma.StockSubmissionGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.StockSubmissionGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.StockSubmissionCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.StockSubmissionCountAggregateOutputType> | number
+        }
+      }
+    }
   }
 } & {
   other: {
@@ -1322,6 +1397,14 @@ export const SessionScalarFieldEnum = {
 } as const
 
 export type SessionScalarFieldEnum = (typeof SessionScalarFieldEnum)[keyof typeof SessionScalarFieldEnum]
+
+
+export const StockSubmissionScalarFieldEnum = {
+  id: 'id',
+  createdAt: 'createdAt'
+} as const
+
+export type StockSubmissionScalarFieldEnum = (typeof StockSubmissionScalarFieldEnum)[keyof typeof StockSubmissionScalarFieldEnum]
 
 
 export const SortOrder = {
@@ -1591,6 +1674,7 @@ export type GlobalOmitConfig = {
   orderItem?: Prisma.OrderItemOmit
   user?: Prisma.UserOmit
   session?: Prisma.SessionOmit
+  stockSubmission?: Prisma.StockSubmissionOmit
 }
 
 /* Types for Logging */

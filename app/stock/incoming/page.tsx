@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { addWarehouseStock, claimStockSubmission, lockStockVariants, readStockSubmissionId, rejectStockSubmission } from "@/lib/stock-write";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -57,7 +59,7 @@ async function createIncomingStock(formData: FormData) {
       const variantId = Number(candidate.variantId);
       const quantity = Number(candidate.quantity);
 
-      if (!variantId || !quantity || quantity <= 0) {
+      if (!Number.isInteger(variantId) || variantId <= 0 || !Number.isInteger(quantity) || quantity <= 0) {
         return null;
       }
 
@@ -70,64 +72,44 @@ async function createIncomingStock(formData: FormData) {
       (item): item is { variantId: number; quantity: number } => item !== null,
     );
 
-  if (adjustments.length === 0) {
+  if (adjustments.length !== parsedAdjustments.length) {
     redirect("/stock/incoming?error=validation");
   }
 
+  const submissionId = readStockSubmissionId(formData);
+  if (!submissionId) redirect("/stock/incoming?error=validation");
+
   const result = await prisma.$transaction(async (tx) => {
+    if (!(await claimStockSubmission(tx, submissionId))) return { duplicate: true as const };
+    await lockStockVariants(tx, adjustments.map(({ variantId }) => variantId));
     const warehouse = await tx.warehouse.findUnique({
       where: { id: warehouseId },
       select: { id: true, active: true },
     });
 
     if (!warehouse?.active) {
-      return { ok: false as const };
+      return rejectStockSubmission(tx, submissionId, { ok: false as const });
     }
 
+    const defaultWarehouse = await tx.warehouse.findFirst({ where: { isDefault: true, active: true }, select: { id: true } });
     const variants = await tx.variant.findMany({
       where: {
         productId,
+        active: true,
         id: {
           in: adjustments.map((item) => item.variantId),
         },
       },
-      select: {
-        id: true,
-      },
+      select: { id: true, stock: true, stockLevels: { select: { id: true }, take: 1 } },
     });
 
     if (variants.length !== adjustments.length) {
-      return { ok: false as const };
+      return rejectStockSubmission(tx, submissionId, { ok: false as const });
     }
 
-    for (const adjustment of adjustments) {
-      await tx.variant.update({
-        where: { id: adjustment.variantId },
-        data: {
-          stock: {
-            increment: adjustment.quantity,
-          },
-        },
-      });
-
-      await tx.stockLevel.upsert({
-        where: {
-          variantId_warehouseId: {
-            variantId: adjustment.variantId,
-            warehouseId,
-          },
-        },
-        update: {
-          quantity: {
-            increment: adjustment.quantity,
-          },
-        },
-        create: {
-          variantId: adjustment.variantId,
-          warehouseId,
-          quantity: adjustment.quantity,
-        },
-      });
+    const variantsById = new Map(variants.map((variant) => [variant.id, variant]));
+    for (const { variantId, quantity } of adjustments) {
+      await addWarehouseStock(tx, variantsById.get(variantId)!, warehouseId, defaultWarehouse?.id, quantity);
     }
 
     await tx.stockMovement.createMany({
@@ -142,6 +124,7 @@ async function createIncomingStock(formData: FormData) {
     return { ok: true as const };
   });
 
+  if ("duplicate" in result) redirect("/stock/incoming?success=1");
   if (!result.ok) {
     redirect("/stock/incoming?error=variant");
   }
@@ -207,7 +190,7 @@ export default async function IncomingStockPage({
     prisma.product.findMany({
       where: {
         variants: {
-          some: {},
+          some: { active: true },
         },
       },
       select: {
@@ -260,6 +243,7 @@ export default async function IncomingStockPage({
   ]);
 
   const dateTimeFormatter = new Intl.DateTimeFormat("sq-AL", {
+    timeZone: "Europe/Belgrade",
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
@@ -310,6 +294,7 @@ export default async function IncomingStockPage({
 
         <IncomingStockForm
           action={createIncomingStock}
+          submissionId={randomUUID()}
           products={products.map((product) => ({
             id: product.id,
             name: product.name,

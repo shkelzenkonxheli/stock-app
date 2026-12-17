@@ -29,6 +29,7 @@ type InventoryVariant = {
 };
 
 type IncomingStockFormProps = {
+  submissionId: string;
   action: (formData: FormData) => void | Promise<void>;
   products: ProductOption[];
   warehouses: WarehouseOption[];
@@ -36,6 +37,7 @@ type IncomingStockFormProps = {
 
 export function IncomingStockForm({
   action,
+  submissionId,
   products,
   warehouses,
 }: IncomingStockFormProps) {
@@ -67,7 +69,7 @@ export function IncomingStockForm({
       setLoading(true);
 
       try {
-        const params = new URLSearchParams();
+        const params = new URLSearchParams({ activeOnly: "1" });
         if (warehouseId) {
           params.set("warehouseId", warehouseId);
         }
@@ -218,6 +220,7 @@ export function IncomingStockForm({
 
   return (
     <form action={action} className="mt-8 space-y-6">
+      <input type="hidden" name="submissionId" value={submissionId} />
       <input type="hidden" name="productId" value={productId} />
       <input type="hidden" name="warehouseId" value={warehouseId} />
       <input type="hidden" name="adjustments" value={serializedAdjustments} />
@@ -521,7 +524,8 @@ export function IncomingStockForm({
                       id={`variant-${variant.id}`}
                       type="number"
                       min="0"
-                      value={quantities[variant.id] ?? ""}
+                      aria-label={"Shto stok per Nr " + variant.size + ", " + variant.color}
+                      step="1" value={quantities[variant.id] ?? ""}
                       onChange={(event) =>
                         setQuantities((current) => ({
                           ...current,
@@ -583,7 +587,8 @@ export function IncomingStockForm({
                         <input
                           type="number"
                           min="0"
-                          value={quantities[variant.id] ?? ""}
+                          aria-label={"Shto stok per Nr " + variant.size + ", " + variant.color}
+                      step="1" value={quantities[variant.id] ?? ""}
                           onChange={(event) =>
                             setQuantities((current) => ({
                               ...current,

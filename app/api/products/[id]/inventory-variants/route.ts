@@ -32,6 +32,7 @@ export async function GET(request: Request, context: RouteContext) {
   const variants = await prisma.variant.findMany({
     where: {
       productId,
+      ...(searchParams.get("activeOnly") === "1" ? { active: true } : {}),
     },
     select: {
       id: true,
@@ -40,17 +41,7 @@ export async function GET(request: Request, context: RouteContext) {
       color: true,
       imagePath: true,
       stock: true,
-      ...(warehouseId
-        ? {
-            stockLevels: {
-              where: { warehouseId },
-              select: {
-                warehouseId: true,
-                quantity: true,
-              },
-            },
-          }
-        : {}),
+      stockLevels: { select: { warehouseId: true, quantity: true } },
       price: true,
       product: {
         select: {

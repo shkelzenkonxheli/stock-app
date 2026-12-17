@@ -60,7 +60,8 @@ export const ModelName = {
   Order: 'Order',
   OrderItem: 'OrderItem',
   User: 'User',
-  Session: 'Session'
+  Session: 'Session',
+  StockSubmission: 'StockSubmission'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -209,6 +210,14 @@ export const SessionScalarFieldEnum = {
 } as const
 
 export type SessionScalarFieldEnum = (typeof SessionScalarFieldEnum)[keyof typeof SessionScalarFieldEnum]
+
+
+export const StockSubmissionScalarFieldEnum = {
+  id: 'id',
+  createdAt: 'createdAt'
+} as const
+
+export type StockSubmissionScalarFieldEnum = (typeof StockSubmissionScalarFieldEnum)[keyof typeof StockSubmissionScalarFieldEnum]
 
 
 export const SortOrder = {

@@ -10,6 +10,7 @@ type ConfirmActionFormProps = {
   }>;
   confirmMessage: string;
   buttonLabel: string;
+  accessibleLabel?: string;
   className: string;
   disabled?: boolean;
   children?: ReactNode;
@@ -20,6 +21,7 @@ export function ConfirmActionForm({
   hiddenFields,
   confirmMessage,
   buttonLabel,
+  accessibleLabel,
   className,
   disabled = false,
   children,
@@ -36,6 +38,7 @@ export function ConfirmActionForm({
       ))}
       <button
         type="submit"
+        aria-label={accessibleLabel ?? buttonLabel}
         className={className}
         disabled={disabled}
         onClick={(event) => {

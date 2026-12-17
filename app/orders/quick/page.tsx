@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { claimStockSubmission, lockStockVariants, readStockSubmissionId, rejectStockSubmission } from "@/lib/stock-write";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -17,7 +19,7 @@ type QuickOrdersPageProps = {
   }>;
 };
 
-async function createQuickOrders(formData: FormData) {
+async function createQuickOrders(_previous: string | null, formData: FormData): Promise<string | null> {
   "use server";
 
   await requireRole(["SUPER_ADMIN", "SELLER"]);
@@ -31,7 +33,7 @@ async function createQuickOrders(formData: FormData) {
   const requestedWarehouseId = Number(formData.get("warehouseId"));
 
   if (!source || !rowsRaw || !requestedWarehouseId) {
-    redirect("/orders/quick?error=validation");
+    return getErrorMessage("validation");
   }
 
   let parsedRows: unknown;
@@ -39,11 +41,11 @@ async function createQuickOrders(formData: FormData) {
   try {
     parsedRows = JSON.parse(rowsRaw);
   } catch {
-    redirect("/orders/quick?error=validation");
+    return getErrorMessage("validation");
   }
 
   if (!Array.isArray(parsedRows) || parsedRows.length === 0) {
-    redirect("/orders/quick?error=validation");
+    return getErrorMessage("validation");
   }
 
   const rows = parsedRows
@@ -55,31 +57,26 @@ async function createQuickOrders(formData: FormData) {
       const candidate = row as {
         variantId?: unknown;
         quantity?: unknown;
+        color?: unknown;
+        size?: unknown;
+        price?: unknown;
       };
 
       const variantId = Number(candidate.variantId);
       const quantity = Number(candidate.quantity);
 
-      if (!variantId || Number.isNaN(quantity) || quantity <= 0) {
+      if (!variantId || !Number.isSafeInteger(quantity) || quantity <= 0) {
         return null;
       }
 
       return {
-        variantId,
-        quantity,
+        variantId, quantity, color: candidate.color, size: candidate.size, price: candidate.price,
       };
     })
-    .filter(
-      (
-        row,
-      ): row is {
-        variantId: number;
-        quantity: number;
-      } => row !== null,
-    );
+    .filter((row) => row !== null);
 
-  if (rows.length === 0) {
-    redirect("/orders/quick?error=validation");
+  if (rows.length !== parsedRows.length) {
+    return getErrorMessage("validation");
   }
 
   const requestedByVariant = new Map<number, number>();
@@ -91,14 +88,19 @@ async function createQuickOrders(formData: FormData) {
     );
   }
 
+  const submissionId = readStockSubmissionId(formData);
+  if (!submissionId) return getErrorMessage("validation");
+
   const result = await prisma.$transaction(async (tx) => {
+    if (!(await claimStockSubmission(tx, submissionId))) return { duplicate: true as const };
+    await lockStockVariants(tx, rows.map(({ variantId }) => variantId));
     const warehouse = await tx.warehouse.findUnique({
       where: { id: requestedWarehouseId },
       select: { id: true, active: true },
     });
 
     if (!warehouse?.active) {
-      return { ok: false as const, reason: "warehouse" };
+      return rejectStockSubmission(tx, submissionId, { ok: false as const, reason: "warehouse" });
     }
 
     const variants = await tx.variant.findMany({
@@ -111,6 +113,9 @@ async function createQuickOrders(formData: FormData) {
       select: {
         id: true,
         stock: true,
+        color: true,
+        size: true,
+        price: true,
         productId: true,
         stockLevels: {
           where: { warehouseId: requestedWarehouseId },
@@ -122,7 +127,7 @@ async function createQuickOrders(formData: FormData) {
     });
 
     if (variants.length !== requestedByVariant.size) {
-      return { ok: false as const, reason: "variant" };
+      return rejectStockSubmission(tx, submissionId, { ok: false as const, reason: "variant" });
     }
 
     const variantsById = new Map(variants.map((variant) => [variant.id, variant]));
@@ -131,8 +136,20 @@ async function createQuickOrders(formData: FormData) {
       const variant = variantsById.get(variantId);
       const warehouseStock = variant?.stockLevels[0]?.quantity ?? 0;
 
-      if (!variant || warehouseStock < quantity) {
-        return { ok: false as const, reason: "stock" };
+      if (!variant) return rejectStockSubmission(tx, submissionId, { ok: false as const, reason: "variant" });
+      if (warehouseStock < quantity) {
+        return rejectStockSubmission(tx, submissionId, {
+          ok: false as const,
+          reason: "stock",
+          message: "Nr " + variant.size + ", " + variant.color + ": ne depo ka " + warehouseStock + " cope, ndersa ke kerkuar " + quantity + ".",
+        });
+      }
+    }
+
+    for (const row of rows) {
+      const variant = variantsById.get(row.variantId);
+      if (!variant || row.color !== variant.color || row.size !== variant.size || row.price !== Number(variant.price)) {
+        return rejectStockSubmission(tx, submissionId, { ok: false as const, reason: "changed" });
       }
     }
 
@@ -188,8 +205,9 @@ async function createQuickOrders(formData: FormData) {
     };
   });
 
+  if ("duplicate" in result) redirect("/orders");
   if (!result.ok) {
-    redirect(`/orders/quick?error=${result.reason}`);
+    return "message" in result && typeof result.message === "string" ? result.message : getErrorMessage(result.reason);
   }
 
   revalidatePath("/");
@@ -206,6 +224,8 @@ async function createQuickOrders(formData: FormData) {
 
 function getErrorMessage(error?: string) {
   switch (error) {
+    case "changed":
+      return "Cmimi, ngjyra ose numri ka ndryshuar. Kontrollo variantin para ruajtjes.";
     case "stock":
       return "Nuk ka stok te mjaftueshem per nje ose me shume rreshta.";
     case "variant":
@@ -307,6 +327,7 @@ export default async function QuickOrdersPage({
 
         <QuickOrdersForm
           action={createQuickOrders}
+          submissionId={randomUUID()}
           warehouses={warehouses.map((warehouse) => ({
             id: warehouse.id,
             name: warehouse.name,

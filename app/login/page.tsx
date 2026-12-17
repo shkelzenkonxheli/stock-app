@@ -125,7 +125,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
               <input
                 id="email"
                 name="email"
-                type="text" autoCapitalize="none"
+                type="text" required autoComplete="username" autoCapitalize="none"
                 className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none transition focus:border-slate-900 focus:ring-4 focus:ring-slate-200"
                 placeholder="admin@stockapp.com"
               />
@@ -141,7 +141,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
               <input
                 id="password"
                 name="password"
-                type="password"
+                type="password" required autoComplete="current-password"
                 className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none transition focus:border-slate-900 focus:ring-4 focus:ring-slate-200"
                 placeholder="********"
               />

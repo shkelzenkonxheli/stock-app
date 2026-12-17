@@ -17,6 +17,7 @@ type ProductsExportPageProps = {
     model?: string;
     warehouse?: string;
     print?: string;
+    page?: string;
   }>;
 };
 
@@ -160,6 +161,8 @@ export default async function ProductsExportPage({
   const brand = resolvedSearchParams?.brand?.trim() || "";
   const model = resolvedSearchParams?.model?.trim() || "";
   const warehouse = resolvedSearchParams?.warehouse?.trim() || "";
+  const catalogFilters = new URLSearchParams(Object.entries({ q, brand, model, warehouse, page: resolvedSearchParams?.page ?? "" }).filter(([, value]) => value));
+  const catalogHref = catalogFilters.size ? "/products?" + catalogFilters : "/products";
   const isPrint = resolvedSearchParams?.print === "1";
   const warehouseId = Number(warehouse) || null;
   const headerStore = await headers();
@@ -181,17 +184,7 @@ export default async function ProductsExportPage({
             size: true,
             imagePath: true,
             stock: true,
-            ...(warehouseId
-              ? {
-                  stockLevels: {
-                    where: { warehouseId },
-                    select: {
-                      warehouseId: true,
-                      quantity: true,
-                    },
-                  },
-                }
-              : {}),
+            stockLevels: { select: { warehouseId: true, quantity: true } },
           },
         },
       },
@@ -319,7 +312,7 @@ export default async function ProductsExportPage({
 
             <div className="flex items-center gap-2 print:hidden">
               <Link
-                href="/products"
+                href={catalogHref}
                 className="inline-flex h-11 items-center justify-center rounded-2xl border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 transition hover:border-slate-400 hover:bg-slate-50"
               >
                 Mbyll

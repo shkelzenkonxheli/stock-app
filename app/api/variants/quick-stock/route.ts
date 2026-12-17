@@ -1,6 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { getCurrentUser, hasRole } from "@/lib/auth";
+import { addWarehouseStock, claimStockSubmission, lockStockVariants, readStockSubmissionId, rejectStockSubmission } from "@/lib/stock-write";
 import { prisma } from "@/lib/prisma";
 import { getDefaultWarehouse } from "@/lib/warehouses";
 
@@ -8,6 +9,7 @@ type StockUpdatePayload = {
   productId?: number;
   warehouseId?: number | null;
   reason?: string;
+  submissionId?: string;
   updates?: Array<{
     variantId?: number;
     quantity?: number;
@@ -29,6 +31,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
   }
 
+  if (!payload || !Array.isArray(payload.updates) || payload.updates.some((row) => !row)) {
+    return NextResponse.json({ error: "Missing stock updates" }, { status: 400 });
+  }
+  const context = new FormData();
+  if (typeof payload.submissionId === "string") context.set("submissionId", payload.submissionId);
+  const submissionId = readStockSubmissionId(context);
   const productId = Number(payload.productId);
   const requestedWarehouseId = Number(payload.warehouseId);
   const reason =
@@ -46,7 +54,7 @@ export async function POST(request: Request) {
         item.quantity > 0,
     );
 
-  if (!Number.isInteger(productId) || productId <= 0 || updates.length === 0) {
+  if (!Number.isInteger(productId) || productId <= 0 || !submissionId || !updates.length || updates.length !== payload.updates.length || new Set(updates.map(({ variantId }) => variantId)).size !== updates.length) {
     return NextResponse.json({ error: "Missing stock updates" }, { status: 400 });
   }
 
@@ -60,71 +68,24 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Warehouse not found" }, { status: 400 });
   }
 
-  const variants = await prisma.variant.findMany({
-    where: {
-      id: {
-        in: updates.map((item) => item.variantId),
-      },
-      productId,
-    },
-    select: {
-      id: true,
-      stock: true,
-    },
+  const result = await prisma.$transaction(async (tx) => {
+    if (!(await claimStockSubmission(tx, submissionId))) return true;
+    const ids = updates.map(({ variantId }) => variantId);
+    await lockStockVariants(tx, ids);
+    const warehouse = await tx.warehouse.findUnique({ where: { id: warehouseId }, select: { active: true } });
+    const variants = await tx.variant.findMany({
+      where: { id: { in: ids }, productId, active: true },
+      select: { id: true, stock: true, stockLevels: { select: { id: true }, take: 1 } },
+    });
+    if (!warehouse?.active || variants.length !== updates.length) return rejectStockSubmission(tx, submissionId, false);
+    const byId = new Map(variants.map((variant) => [variant.id, variant]));
+    for (const { variantId, quantity } of updates) {
+      await addWarehouseStock(tx, byId.get(variantId)!, warehouseId, defaultWarehouse?.id, quantity);
+    }
+    await tx.stockMovement.createMany({ data: updates.map((row) => ({ ...row, warehouseId, reason })) });
+    return true;
   });
-
-  if (variants.length !== updates.length) {
-    return NextResponse.json({ error: "Some variants were not found" }, { status: 404 });
-  }
-
-  const variantMap = new Map(variants.map((variant) => [variant.id, variant.stock]));
-
-  await prisma.$transaction(
-    updates.flatMap((update) => {
-      const currentStock = variantMap.get(update.variantId);
-
-      if (currentStock === undefined) {
-        return [];
-      }
-
-      return [
-        prisma.variant.update({
-          where: {
-            id: update.variantId,
-          },
-          data: {
-            stock: currentStock + update.quantity,
-          },
-        }),
-        prisma.stockLevel.upsert({
-          where: {
-            variantId_warehouseId: {
-              variantId: update.variantId,
-              warehouseId,
-            },
-          },
-          update: {
-            quantity: {
-              increment: update.quantity,
-            },
-          },
-          create: {
-            variantId: update.variantId,
-            warehouseId,
-            quantity: update.quantity,
-          },
-        }),
-        prisma.stockMovement.create({
-          data: {
-            variantId: update.variantId,
-            warehouseId,
-            quantity: update.quantity,
-            reason,
-          },
-        }),
-      ];
-    }),
-  );
+  if (!result) return NextResponse.json({ error: "Depoja ose variantet nuk u gjeten." }, { status: 409 });
 
   revalidatePath("/products");
   revalidatePath(`/products/${productId}`);

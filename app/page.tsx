@@ -486,6 +486,7 @@ export default async function Home() {
                       </td>
                       <td className="px-6 py-4 text-slate-600">
                         {new Intl.DateTimeFormat("sq-AL", {
+                          timeZone: BUSINESS_TIME_ZONE,
                           day: "2-digit",
                           month: "short",
                           year: "numeric",
@@ -499,9 +500,7 @@ export default async function Home() {
                               : "bg-emerald-50 text-emerald-700"
                           }`}
                         >
-                          {movement.reason === "CUSTOMER_RETURN"
-                            ? "PERFUNDUAR"
-                            : "NE PROCES"}
+                          Përfunduar
                         </span>
                       </td>
                     </tr>

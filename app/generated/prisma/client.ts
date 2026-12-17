@@ -24,7 +24,7 @@ export * as $Enums from './enums'
 export * from "./enums"
 /**
  * ## Prisma Client
- * 
+ *
  * Type-safe database client for TypeScript
  * @example
  * ```
@@ -34,7 +34,7 @@ export * from "./enums"
  * // Fetch zero or more Products
  * const products = await prisma.product.findMany()
  * ```
- * 
+ *
  * Read more in our [docs](https://pris.ly/d/client).
  */
 export const PrismaClient = $Class.getPrismaClientClass()
@@ -43,51 +43,56 @@ export { Prisma }
 
 /**
  * Model Product
- * 
+ *
  */
 export type Product = Prisma.ProductModel
 /**
  * Model Variant
- * 
+ *
  */
 export type Variant = Prisma.VariantModel
 /**
  * Model StockMovement
- * 
+ *
  */
 export type StockMovement = Prisma.StockMovementModel
 /**
  * Model Warehouse
- * 
+ *
  */
 export type Warehouse = Prisma.WarehouseModel
 /**
  * Model StockLevel
- * 
+ *
  */
 export type StockLevel = Prisma.StockLevelModel
 /**
  * Model StockTransfer
- * 
+ *
  */
 export type StockTransfer = Prisma.StockTransferModel
 /**
  * Model Order
- * 
+ *
  */
 export type Order = Prisma.OrderModel
 /**
  * Model OrderItem
- * 
+ *
  */
 export type OrderItem = Prisma.OrderItemModel
 /**
  * Model User
- * 
+ *
  */
 export type User = Prisma.UserModel
 /**
  * Model Session
- * 
+ *
  */
 export type Session = Prisma.SessionModel
+/**
+ * Model StockSubmission
+ *
+ */
+export type StockSubmission = Prisma.StockSubmissionModel

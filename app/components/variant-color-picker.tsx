@@ -17,6 +17,7 @@ type VariantColorPickerProps = {
   onSelectVariant: (variantId: string) => void;
   disabled?: boolean;
   placeholder: string;
+  accessibleLabel?: string;
   emptyLabel: string;
   displayMode?: "dropdown" | "cards" | "modalCards";
   open?: boolean;
@@ -46,6 +47,7 @@ export function VariantColorPicker({
   onSelectVariant,
   disabled = false,
   placeholder,
+  accessibleLabel = "Varianti",
   emptyLabel,
   displayMode = "dropdown",
   open,
@@ -219,7 +221,7 @@ export function VariantColorPicker({
                 setIsOpen((current) => !current);
               }
             }}
-            disabled={disabled}
+            disabled={disabled} aria-label={accessibleLabel} aria-expanded={isOpen}
             className="flex h-11 w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-3 text-left text-sm font-medium text-slate-900 outline-none transition hover:border-slate-300 focus:border-emerald-400 focus:ring-4 focus:ring-emerald-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"
           >
             <span className="truncate">

@@ -67,25 +67,19 @@ export function OrdersManager({
   } | null>(null);
 
   const deletableOrderIds = useMemo(
-    () => orders.map((order) => order.id),
+    () => orders.filter((order) => order.deletable).map((order) => order.id),
     [orders],
   );
 
-  const allSelected = useMemo(
-    () =>
-      deletableOrderIds.length > 0 &&
-      selectedIds.length === deletableOrderIds.length,
-    [deletableOrderIds, selectedIds.length],
-  );
-
-  const serializedSelectedIds = JSON.stringify(selectedIds);
+  const visibleSelectedIds = selectedIds.filter((id) => deletableOrderIds.includes(id));
+  const allSelected = deletableOrderIds.length > 0 && visibleSelectedIds.length === deletableOrderIds.length;
+  const serializedSelectedIds = JSON.stringify(visibleSelectedIds);
 
   const toggleOne = (orderId: number) => {
-    setSelectedIds((current) =>
-      current.includes(orderId)
-        ? current.filter((id) => id !== orderId)
-        : [...current, orderId],
-    );
+    setSelectedIds((current) => {
+      const visible = current.filter((id) => deletableOrderIds.includes(id));
+      return visible.includes(orderId) ? visible.filter((id) => id !== orderId) : [...visible, orderId];
+    });
   };
 
   const toggleAll = () => {
@@ -169,7 +163,7 @@ export function OrdersManager({
           action={deleteOrderAction}
           hiddenFields={[{ name: "orderId", value: order.id }]}
           confirmMessage="A je i sigurt qe don ta fshish kete porosi? Ky veprim nuk kthehet mbrapa."
-          buttonLabel="Fshi"
+          buttonLabel="Fshi" accessibleLabel={"Fshi porosine #" + order.id}
           className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-rose-200 bg-white text-rose-600 transition hover:border-rose-300 hover:bg-rose-50"
         >
           <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className="h-4 w-4">
@@ -204,7 +198,7 @@ export function OrdersManager({
           action={deleteOrderAction}
           hiddenFields={[{ name: "orderId", value: order.id }]}
           confirmMessage="A je i sigurt qe don ta fshish kete porosi? Ky veprim nuk kthehet mbrapa."
-          buttonLabel="Fshi"
+          buttonLabel="Fshi" accessibleLabel={"Fshi porosine #" + order.id}
           className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold uppercase tracking-[0.14em] text-rose-700 transition hover:border-rose-300 hover:bg-rose-100"
         />
       ) : null}
@@ -239,12 +233,12 @@ export function OrdersManager({
 
   return (
     <div className="space-y-4">
-      {canDeleteOrders && selectedIds.length > 0 ? (
+      {canDeleteOrders && visibleSelectedIds.length > 0 ? (
         <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 sm:flex-row sm:items-center sm:justify-between">
           <label className="inline-flex items-center gap-3 text-sm font-medium text-slate-700">
             <input
               type="checkbox"
-              checked={allSelected}
+              aria-label="Zgjidh porosite e dukshme" checked={allSelected}
               onChange={toggleAll}
               className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-300"
             />
@@ -267,26 +261,28 @@ export function OrdersManager({
             key={order.id}
             className="rounded-[26px] border border-slate-200 bg-white p-4 shadow-sm"
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex min-w-0 items-start gap-3">
                 {canDeleteOrders ? (
                   <input
                     type="checkbox"
-                    checked={selectedIds.includes(order.id)}
+                    aria-label={`Zgjidh porosine #${order.id}`}
+                        disabled={!order.deletable}
+                        checked={visibleSelectedIds.includes(order.id)}
                     onChange={() => toggleOne(order.id)}
                     className="mt-1 h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-300"
                   />
                 ) : null}
-                <div className="flex items-start gap-3">
+                <div className="flex min-w-0 items-start gap-3">
                   {renderOrderImage(order.items[0])}
                   <div>
-                    <h2 className="font-semibold text-slate-950">
+                    <h2 className="break-words font-semibold text-slate-950">
                       {order.items[0]?.brand} {order.items[0]?.name}
                     </h2>
                     <p className="mt-1 text-sm text-slate-500">
-                      {order.items[0]
-                        ? `${order.items[0].color} / Nr ${order.items[0].size}`
-                        : "Pa variant"}
+                      {order.items.length > 1
+                          ? order.items.map((item) => `${item.quantity} × ${item.name}, Nr ${item.size} · ${item.color}`).join(", ")
+                          : order.items[0] ? `${order.items[0].color} / Nr ${order.items[0].size}` : "Pa variant"}
                     </p>
                   </div>
                 </div>
@@ -348,7 +344,9 @@ export function OrdersManager({
                     {canDeleteOrders ? (
                       <input
                         type="checkbox"
-                        checked={selectedIds.includes(order.id)}
+                        aria-label={`Zgjidh porosine #${order.id}`}
+                        disabled={!order.deletable}
+                        checked={visibleSelectedIds.includes(order.id)}
                         onChange={() => toggleOne(order.id)}
                         className="h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-300"
                       />
@@ -356,16 +354,16 @@ export function OrdersManager({
                   </td>
                 ) : null}
                 <td className="px-5 py-4">
-                  <div className="flex items-start gap-3">
+                  <div className="flex min-w-0 items-start gap-3">
                     {renderOrderImage(order.items[0])}
                     <div>
-                      <p className="font-semibold text-slate-950">
+                      <p className="break-words font-semibold text-slate-950">
                         {order.items[0]?.brand} {order.items[0]?.name}
                       </p>
                       <p className="mt-1 text-sm text-slate-500">
-                        {order.items[0]
-                          ? `${order.items[0].color} / Nr ${order.items[0].size}`
-                          : "Pa variant"}
+                        {order.items.length > 1
+                          ? order.items.map((item) => `${item.quantity} × ${item.name}, Nr ${item.size} · ${item.color}`).join(", ")
+                          : order.items[0] ? `${order.items[0].color} / Nr ${order.items[0].size}` : "Pa variant"}
                       </p>
                     </div>
                   </div>

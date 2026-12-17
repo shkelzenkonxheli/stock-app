@@ -29,6 +29,7 @@ type InventoryVariant = {
 };
 
 type TransferStockFormProps = {
+  submissionId: string;
   action: (formData: FormData) => void | Promise<void>;
   products: ProductOption[];
   warehouses: WarehouseOption[];
@@ -36,6 +37,7 @@ type TransferStockFormProps = {
 
 export function TransferStockForm({
   action,
+  submissionId,
   products,
   warehouses,
 }: TransferStockFormProps) {
@@ -238,6 +240,7 @@ export function TransferStockForm({
 
   return (
     <form action={action} className="mt-8 space-y-6">
+      <input type="hidden" name="submissionId" value={submissionId} />
       <input type="hidden" name="productId" value={productId} />
       <input type="hidden" name="fromWarehouseId" value={fromWarehouseId} />
       <input type="hidden" name="toWarehouseId" value={toWarehouseId} />

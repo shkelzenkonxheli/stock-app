@@ -306,17 +306,7 @@ export async function GET(request: Request) {
             size: true,
             imagePath: true,
             stock: true,
-            ...(warehouseId
-              ? {
-                  stockLevels: {
-                    where: { warehouseId },
-                    select: {
-                      warehouseId: true,
-                      quantity: true,
-                    },
-                  },
-                }
-              : {}),
+            stockLevels: { select: { warehouseId: true, quantity: true } },
           },
         },
       },

@@ -61,6 +61,7 @@ function buildProductsExportHref(
   brand: string,
   model: string,
   warehouse: string,
+  page: number,
 ) {
   const params = new URLSearchParams();
 
@@ -79,6 +80,8 @@ function buildProductsExportHref(
   if (warehouse) {
     params.set("warehouse", warehouse);
   }
+
+  if (page > 1) params.set("page", String(page));
 
   const query = params.toString();
   return query ? `/products/export?${query}` : "/products/export";
@@ -314,15 +317,13 @@ export default async function ProductsPage({
     });
   } else {
     filters.push({
-      variants: {
-        some: {
-          active: true,
-          OR: [
+      OR: [
+        { variants: { some: { active: true, OR: [
             { stockLevels: { some: { quantity: { gt: 0 } } } },
             { stockLevels: { none: {} }, stock: { gt: 0 } },
-          ],
-        },
-      },
+          ] } } },
+        ...(canManageInventory ? [{ variants: { none: {} } }] : []),
+      ],
     });
   }
 
@@ -407,6 +408,7 @@ export default async function ProductsPage({
     selectedBrand,
     selectedModel,
     selectedWarehouse,
+    currentPage,
   );
   const csvHref = buildProductsCsvHref(
     searchQuery,

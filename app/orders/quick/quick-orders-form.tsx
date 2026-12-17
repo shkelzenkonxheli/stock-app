@@ -1,9 +1,10 @@
 ﻿"use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useActionState, useEffect, useMemo, useState } from "react";
 import { ProductModelPicker } from "@/app/components/product-model-picker";
 import { VariantColorPicker } from "@/app/components/variant-color-picker";
+import { refreshOrderStock } from "../refresh-stock";
 import { UploadedImage } from "@/app/components/uploaded-image";
 
 type ProductOption = {
@@ -31,7 +32,8 @@ type OrderVariant = {
 };
 
 type QuickOrdersFormProps = {
-  action: (formData: FormData) => void | Promise<void>;
+  submissionId: string;
+  action: (previous: string | null, formData: FormData) => Promise<string | null>;
   products: ProductOption[];
   warehouses: WarehouseOption[];
   defaultWarehouseId: number | null;
@@ -63,10 +65,14 @@ function createRow(productId: number, variantId: number): QuickOrderRow {
 
 export function QuickOrdersForm({
   action,
+  submissionId,
   products,
   warehouses,
   defaultWarehouseId,
 }: QuickOrdersFormProps) {
+  const [refreshMessage, setRefreshMessage] = useState("");
+  const [refreshing, setRefreshing] = useState(false);
+  const [saveError, submitOrders, pending] = useActionState(action, null);
   const [source, setSource] = useState<OrderSource>("INSTAGRAM");
   const [warehouseId, setWarehouseId] = useState(
     defaultWarehouseId ? String(defaultWarehouseId) : "",
@@ -90,6 +96,20 @@ export function QuickOrdersForm({
     alt: string;
   } | null>(null);
   const selectedWarehouseId = Number(warehouseId) || 0;
+
+  async function refreshStock() {
+    if (!selectedWarehouseId || refreshing) return;
+    setRefreshing(true);
+    try {
+      const next = await refreshOrderStock(selectedWarehouseId, rows.map(({ productId }) => Number(productId)), variantsByProduct);
+      setVariantsByProduct((current) => ({ ...current, ...next }));
+      setRefreshMessage("Stoku dhe cmimet u rifreskuan. Kontrollo sasite dhe totalin para ruajtjes.");
+    } catch {
+      setRefreshMessage("Nuk u rifreskua stoku. Provo perseri.");
+    } finally {
+      setRefreshing(false);
+    }
+  }
 
   const handleWarehouseChange = (nextWarehouseId: string) => {
     setWarehouseId(nextWarehouseId);
@@ -290,12 +310,9 @@ export function QuickOrdersForm({
     );
 
   const serializedRows = JSON.stringify(
-    rows
-      .map((row) => ({
-        variantId: Number(row.variantId),
-        quantity: Number(row.quantity),
-      }))
-      .filter((row) => row.variantId > 0 && row.quantity > 0),
+    selectedRows.map(({ row, variant }) => ({
+      variantId: variant.id, quantity: Number(row.quantity), color: variant.color, size: variant.size, price: variant.price,
+    })),
   );
 
   const totalQuantity = rows.reduce(
@@ -414,7 +431,17 @@ export function QuickOrdersForm({
   };
 
   return (
-    <form action={action} className="mt-8 space-y-5">
+    <form action={submitOrders} onSubmit={() => setRefreshMessage("")} className="mt-8 space-y-5">
+      {saveError && <div className="space-y-2 rounded-xl bg-rose-50 p-3 text-sm text-rose-800">
+          <p role="alert">{saveError}</p>
+          {rows.some(({ productId }) => Boolean(productId)) && (
+            <button type="button" disabled={refreshing || pending} onClick={() => void refreshStock()} className="font-semibold underline">
+              {refreshing ? "Duke rifreskuar..." : "Rifresko variantet ne draft"}
+            </button>
+          )}
+          {refreshMessage && <p role="status">{refreshMessage}</p>}
+        </div>}
+      <input type="hidden" name="submissionId" value={submissionId} />
       <input type="hidden" name="source" value={source} />
       <input type="hidden" name="warehouseId" value={warehouseId} />
       <input type="hidden" name="rows" value={serializedRows} />
@@ -611,26 +638,13 @@ export function QuickOrdersForm({
                 >
                   <div className="relative flex min-w-0 items-center gap-3 pr-8 md:pr-0">
                     <div className="flex min-w-0 items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          variant.imagePath
-                            ? setLightboxImage({
-                                src: variant.imagePath,
-                                alt: `${product.name} | Nr ${variant.size} | ${variant.color}`,
-                              })
-                            : null
-                        }
-                        className="h-12 w-12 shrink-0 overflow-hidden rounded-2xl border border-slate-200 bg-slate-50"
-                      >
-                        {variant.imagePath ? (
-                          <UploadedImage
-                            src={variant.imagePath}
-                            alt={`${product.name} ${variant.color}`}
-                            className="h-full w-full object-cover"
-                          />
-                        ) : null}
-                      </button>
+                      {variant.imagePath ? (
+                        <button type="button" aria-label={"Hap foton e " + product.name + ", Nr " + variant.size}
+                          onClick={() => setLightboxImage({ src: variant.imagePath!, alt: product.name })}
+                          className="h-12 w-12 shrink-0 overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
+                          <UploadedImage src={variant.imagePath} alt="" className="h-full w-full object-cover" />
+                        </button>
+                      ) : <span aria-hidden="true" className="h-12 w-12 shrink-0 rounded-2xl border border-slate-200 bg-slate-50" />}
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-slate-950">
                           {product.name}
@@ -644,7 +658,7 @@ export function QuickOrdersForm({
                       type="button"
                       onClick={() => removeRow(row.id)}
                       className="absolute right-0 top-0 rounded-xl px-2 py-1 text-lg leading-none text-rose-500 transition hover:bg-rose-50 md:hidden"
-                      aria-label="Hiq"
+                      aria-label={"Hiq " + product.name + ", " + variant.color + ", Nr " + variant.size}
                     >
                       ×
                     </button>
@@ -664,6 +678,7 @@ export function QuickOrdersForm({
                     <button
                       type="button"
                       onClick={() => changeQuantity(row.id, -1)}
+                      aria-label={"Zvogelo sasine per " + product.name + ", " + variant.color + ", Nr " + variant.size}
                       className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-slate-200 text-base font-semibold text-slate-700 transition hover:bg-slate-300"
                     >
                       -
@@ -674,6 +689,7 @@ export function QuickOrdersForm({
                     <button
                       type="button"
                       onClick={() => changeQuantity(row.id, 1)}
+                      aria-label={"Rrit sasine per " + product.name + ", " + variant.color + ", Nr " + variant.size}
                       className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-emerald-300 text-base font-semibold text-slate-950 transition hover:bg-emerald-400"
                     >
                       +
@@ -685,7 +701,7 @@ export function QuickOrdersForm({
                       type="button"
                       onClick={() => removeRow(row.id)}
                       className="rounded-xl px-2.5 py-2 text-lg leading-none text-rose-500 transition hover:bg-rose-50"
-                      aria-label="Hiq"
+                      aria-label={"Hiq " + product.name + ", " + variant.color + ", Nr " + variant.size}
                     >
                       ×
                     </button>
@@ -713,7 +729,7 @@ export function QuickOrdersForm({
           Anulo
         </Link>
         <button
-          type="submit"
+          type="submit" disabled={pending || refreshing}
           className="inline-flex items-center justify-center rounded-2xl bg-emerald-600 px-6 py-3 text-sm font-semibold uppercase tracking-[0.08em] text-white shadow-[0_10px_25px_rgba(5,150,105,0.24)] transition hover:bg-emerald-500"
         >
           Ruaj

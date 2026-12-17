@@ -169,17 +169,7 @@ export async function GET(request: Request) {
           stock: true,
           price: true,
           imagePath: true,
-          ...(warehouseId
-            ? {
-                stockLevels: {
-                  where: { warehouseId },
-                  select: {
-                    warehouseId: true,
-                    quantity: true,
-                  },
-                },
-              }
-            : {}),
+          stockLevels: { select: { warehouseId: true, quantity: true } },
         },
       },
     },

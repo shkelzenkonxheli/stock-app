@@ -23,6 +23,7 @@ type ProductModelPickerProps = {
   onSelect: (value: string) => void;
   disabled?: boolean;
   placeholder: string;
+  accessibleLabel?: string;
   emptyLabel: string;
   displayMode?: "dropdown" | "modalCards";
   open?: boolean;
@@ -36,6 +37,7 @@ export function ProductModelPicker({
   onSelect,
   disabled = false,
   placeholder,
+  accessibleLabel = "Modeli",
   emptyLabel,
   displayMode = "dropdown",
   open,
@@ -44,6 +46,7 @@ export function ProductModelPicker({
 }: ProductModelPickerProps) {
   const [internalOpen, setInternalOpen] = useState(false);
   const [hoverPreview, setHoverPreview] = useState<HoverPreview | null>(null);
+  const modalRef = useRef<HTMLDialogElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const isControlled = typeof open === "boolean";
@@ -58,6 +61,13 @@ export function ProductModelPicker({
 
     onOpenChange?.(resolved);
   }, [isControlled, isOpen, onOpenChange]);
+
+  useEffect(() => {
+    const modal = modalRef.current;
+    if (!isOpen || displayMode !== "modalCards" || !modal) return;
+    modal.showModal();
+    return () => modal.close();
+  }, [displayMode, isOpen]);
 
   const selectedProduct =
     products.find((product) => String(product.id) === selectedProductId) ?? null;
@@ -101,7 +111,7 @@ export function ProductModelPicker({
               setIsOpen((current) => !current);
             }
           }}
-          disabled={disabled}
+          disabled={disabled} aria-label={accessibleLabel} aria-expanded={isOpen}
           className="flex h-11 w-full items-center justify-between rounded-xl border border-slate-200 bg-white px-3 text-left text-sm font-medium text-slate-900 outline-none transition hover:border-slate-300 focus:border-emerald-400 focus:ring-4 focus:ring-emerald-100 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"
         >
           <span className="min-w-0 truncate">
@@ -232,14 +242,16 @@ export function ProductModelPicker({
       ) : null}
 
       {isOpen && displayMode === "modalCards" ? (
-        <div className="fixed inset-0 z-[110] flex items-end justify-center bg-slate-950/55 p-4 sm:items-center">
+        <dialog ref={modalRef} aria-label="Zgjidh modelin"
+          onCancel={(event) => { event.preventDefault(); setIsOpen(false); }}
+          className="fixed inset-0 m-auto max-h-none w-full max-w-4xl bg-transparent p-4 backdrop:bg-slate-950/55">
           <button
             type="button"
             onClick={() => {
               setHoverPreview(null);
               setIsOpen(false);
             }}
-            className="absolute inset-0"
+            className="absolute inset-0" tabIndex={-1}
             aria-label="Mbyll zgjedhjen e modelit"
           />
           <div className="relative z-[111] flex max-h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-[26px] border border-slate-200 bg-white shadow-[0_24px_80px_rgba(15,23,42,0.22)]">
@@ -330,7 +342,7 @@ export function ProductModelPicker({
               </div>
             )}
           </div>
-        </div>
+        </dialog>
       ) : null}
     </div>
   );

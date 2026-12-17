@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useActionState, useMemo, useState } from "react";
 import { ImageFileInput } from "@/app/components/image-file-input";
 
 type VariantRow = {
@@ -19,7 +19,7 @@ type VariantRowsFormProps = {
   productId: number;
   productName: string;
   productBrand: string;
-  action: (formData: FormData) => void | Promise<void>;
+  action: (previous: string | null, formData: FormData) => Promise<string | null>;
 };
 
 const createEmptyRow = (): VariantRow => ({
@@ -94,8 +94,10 @@ export function VariantRowsForm({
   productBrand,
   action,
 }: VariantRowsFormProps) {
+  const [saveError, saveRows, pending] = useActionState(action, null);
   const [rows, setRows] = useState<VariantRow[]>([createEmptyRow()]);
-  const [hasGroupImage, setHasGroupImage] = useState(false);
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const hasGroupImage = imageFile !== null;
 
   const updateRow = (
     rowId: string,
@@ -167,11 +169,12 @@ export function VariantRowsForm({
     validRows.length > 0 && validRows.length === rows.length;
 
   return (
-    <form action={action} className="mt-8 space-y-6">
+    <form action={(formData) => { if (imageFile) formData.set("image", imageFile); saveRows(formData); }} className="mt-8 space-y-6">
+      {saveError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{saveError}</p>}
       <input type="hidden" name="productId" value={productId} />
       <input type="hidden" name="rows" value={serializedRows} />
 
-      <div className="grid gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
         <aside className="space-y-5">
           <section className="rounded-[28px] border border-slate-200 bg-white p-5 shadow-sm">
             <div className="mb-4 border-l-4 border-blue-500 pl-4">
@@ -185,7 +188,7 @@ export function VariantRowsForm({
               name="image"
               label="Ngarko foton kryesore"
               helperText="Fotoja e zgjedhur ketu u caktohet automatikisht te gjitha varianteve te ketij submit-i."
-              onHasFileChange={setHasGroupImage}
+              onFileChange={setImageFile}
             />
 
             <p className="mt-4 text-sm leading-6 text-slate-500">
@@ -223,7 +226,7 @@ export function VariantRowsForm({
         </aside>
 
         <section className="space-y-5">
-          <div className="rounded-[28px] border border-slate-200 bg-white shadow-sm">
+          <div className="min-w-0 rounded-[28px] border border-slate-200 bg-white shadow-sm">
             <div className="flex flex-col gap-4 border-b border-slate-200 px-5 py-5 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <p className="text-2xl font-semibold text-slate-950">
@@ -242,23 +245,23 @@ export function VariantRowsForm({
             </div>
 
             <div className="overflow-x-auto">
-              <table className="min-w-full text-sm">
-                <thead className="bg-slate-50/80 text-left text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">
+              <table className="block w-full text-sm sm:table">
+                <thead className="hidden sm:table-header-group bg-slate-50/80 text-left text-[11px] font-semibold uppercase tracking-[0.16em] text-slate-500">
                   <tr>
-                    <th className="px-5 py-4">Numri</th>
-                    <th className="px-5 py-4">Ngjyra</th>
+                    <th className="min-w-0 sm:px-5 sm:py-4">Numri</th>
+                    <th className="min-w-0 sm:px-5 sm:py-4">Ngjyra</th>
                     <th className="px-5 py-4 text-center">Stoku</th>
                     <th className="px-5 py-4 text-center">Cmimi (EUR)</th>
                     <th className="px-5 py-4 text-center">Veprim</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody className="block sm:table-row-group divide-y divide-slate-100">
                   {rows.map((row, index) => (
-                    <tr key={row.id} className="align-middle">
-                      <td className="px-5 py-4">
+                    <tr key={row.id} className="grid grid-cols-2 gap-3 p-4 align-middle sm:table-row sm:p-0">
+                      <td className="min-w-0 sm:px-5 sm:py-4">
                         <input
                           type="text"
-                          value={row.size}
+                          required aria-label={`Numri, rreshti ${index + 1}`} value={row.size}
                           onChange={(event) =>
                             updateRow(row.id, "size", event.target.value)
                           }
@@ -266,14 +269,14 @@ export function VariantRowsForm({
                           className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-slate-900 outline-none transition focus:border-blue-400 focus:bg-white focus:ring-4 focus:ring-blue-100"
                         />
                       </td>
-                      <td className="px-5 py-4">
+                      <td className="min-w-0 sm:px-5 sm:py-4">
                         <div className="flex items-center gap-3">
                           <span
                             className={`h-3 w-3 shrink-0 rounded-full ${getColorDotClass(row.color)}`}
                           />
                           <input
                             type="text"
-                            value={row.color}
+                            required aria-label={`Ngjyra, rreshti ${index + 1}`} value={row.color}
                             onChange={(event) =>
                               updateRow(row.id, "color", event.target.value)
                             }
@@ -282,11 +285,11 @@ export function VariantRowsForm({
                           />
                         </div>
                       </td>
-                      <td className="px-5 py-4">
+                      <td className="min-w-0 sm:px-5 sm:py-4">
                         <input
                           type="number"
                           min="0"
-                          value={row.stock}
+                          required aria-label={`Stoku, rreshti ${index + 1}`} step="1" value={row.stock}
                           onChange={(event) =>
                             updateRow(row.id, "stock", event.target.value)
                           }
@@ -294,12 +297,12 @@ export function VariantRowsForm({
                           className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-center text-slate-900 outline-none transition focus:border-blue-400 focus:bg-white focus:ring-4 focus:ring-blue-100"
                         />
                       </td>
-                      <td className="px-5 py-4">
+                      <td className="min-w-0 sm:px-5 sm:py-4">
                         <input
                           type="number"
                           min="0"
                           step="0.01"
-                          value={row.price}
+                          required aria-label={`Cmimi, rreshti ${index + 1}`} value={row.price}
                           onChange={(event) =>
                             updateRow(row.id, "price", event.target.value)
                           }
@@ -307,7 +310,7 @@ export function VariantRowsForm({
                           className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-3 text-center text-slate-900 outline-none transition focus:border-blue-400 focus:bg-white focus:ring-4 focus:ring-blue-100"
                         />
                       </td>
-                      <td className="px-5 py-4 text-center">
+                      <td className="col-span-2 text-right sm:px-5 sm:py-4 sm:text-center">
                         <button
                           type="button"
                           onClick={() => removeRow(row.id)}
@@ -367,7 +370,7 @@ export function VariantRowsForm({
                   Anulo
                 </Link>
                 <button
-                  type="submit"
+                  type="submit" disabled={pending}
                   className="inline-flex items-center justify-center gap-2 rounded-2xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white shadow-[0_10px_25px_rgba(15,23,42,0.18)] transition hover:bg-slate-800"
                 >
                   <svg

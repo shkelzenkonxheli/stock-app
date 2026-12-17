@@ -8,6 +8,7 @@ type ImageFileInputProps = {
   name: string;
   label: string;
   helperText?: string;
+  onFileChange?: (file: File | null) => void;
   onHasFileChange?: (hasFile: boolean) => void;
 };
 
@@ -19,6 +20,7 @@ export function ImageFileInput({
   label,
   helperText,
   onHasFileChange,
+  onFileChange,
 }: ImageFileInputProps) {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -31,6 +33,7 @@ export function ImageFileInput({
     setPreviewUrl(null);
     setErrorMessage(null);
     onHasFileChange?.(false);
+    onFileChange?.(null);
 
     const input = document.getElementById(id) as HTMLInputElement | null;
 
@@ -69,6 +72,7 @@ export function ImageFileInput({
               setPreviewUrl(null);
               setErrorMessage(null);
               onHasFileChange?.(false);
+              onFileChange?.(null);
               return;
             }
 
@@ -79,12 +83,14 @@ export function ImageFileInput({
               );
               event.currentTarget.value = "";
               onHasFileChange?.(false);
+              onFileChange?.(null);
               return;
             }
 
             setPreviewUrl(URL.createObjectURL(file));
             setErrorMessage(null);
             onHasFileChange?.(true);
+            onFileChange?.(file);
           }}
           className="block w-full text-sm text-slate-600 file:mr-3 file:rounded-xl file:border-0 file:bg-slate-950 file:px-4 file:py-2.5 file:font-medium file:text-white hover:file:bg-slate-800"
         />

@@ -2,10 +2,12 @@ import Image from "next/image";
 import Link from "next/link";
 import { AutoPrintOnMount } from "./auto-print-on-mount";
 import { TopModelsPanel } from "./top-models-panel";
+import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/auth";
 import {
   BUSINESS_TIME_ZONE,
   getMonthStringInTimeZone,
+  getTimeZoneMonthBounds,
   getMonthlySalesReport,
 } from "@/lib/reports/monthly-sales-report";
 
@@ -59,8 +61,15 @@ export default async function ReportsPage({
   const isPrint = resolvedSearchParams?.print === "1";
   const defaultMonth = getMonthStringInTimeZone(new Date(), BUSINESS_TIME_ZONE);
   const rawMonth = resolvedSearchParams?.month?.trim() || defaultMonth;
-  const selectedMonth = /^\d{4}-\d{2}$/.test(rawMonth) ? rawMonth : defaultMonth;
-  const report = await getMonthlySalesReport(selectedMonth);
+  const selectedMonth = /^[1-9]\d{3}-(?:0[1-9]|1[0-2])$/.test(rawMonth) ? rawMonth : defaultMonth;
+  const [year, month] = selectedMonth.split("-").map(Number);
+  const previousMonth = new Date(Date.UTC(year, month - 2, 1)).toISOString().slice(0, 7);
+  const previous = getTimeZoneMonthBounds(previousMonth, BUSINESS_TIME_ZONE);
+  const [report, previousCount] = await Promise.all([
+    getMonthlySalesReport(selectedMonth),
+    prisma.order.count({ where: { status: { not: "CANCELED" }, createdAt: { gte: previous.start, lt: previous.end } } }),
+  ]);
+  const orderChange = previousCount > 0 ? (report.ordersCount - previousCount) / previousCount : null;
 
   const maxDailyQuantity =
     report.dailySales.reduce((max, item) => Math.max(max, item.quantity), 0) || 1;
@@ -84,13 +93,15 @@ export default async function ReportsPage({
             </div>
 
             <div className={`flex flex-col gap-3 sm:flex-row sm:items-center ${isPrint ? "print:hidden" : ""}`}>
-              <form className="flex items-center gap-3">
+              <form className="flex flex-wrap items-center gap-2">
                 <label className="inline-flex h-11 items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 text-sm text-slate-700">
                   <svg viewBox="0 0 24 24" className="h-4 w-4 fill-none stroke-current stroke-[1.8]">
                     <path d="M8 4v4M16 4v4M4 10h16" />
                     <path d="M5 6h14v13H5z" />
                   </svg>
                   <input
+                    key={selectedMonth}
+                    aria-label="Muaji i raportit"
                     type="month"
                     name="month"
                     defaultValue={selectedMonth}
@@ -107,7 +118,7 @@ export default async function ReportsPage({
                   href={`/reports?month=${selectedMonth}&print=1`}
                   target="_blank"
                   className="inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-slate-300 bg-white text-slate-700 transition hover:border-slate-400 hover:bg-slate-50"
-                  title="Print"
+                  title="Printo" aria-label="Printo"
                 >
                   <svg viewBox="0 0 24 24" className="h-5 w-5 fill-none stroke-current stroke-[1.8]">
                     <path d="M7 9V4h10v5" />
@@ -118,7 +129,7 @@ export default async function ReportsPage({
                 <a
                   href={`/reports/pdf?month=${selectedMonth}`}
                   className="inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-950 text-white transition hover:bg-slate-800"
-                  title="Download PDF"
+                  title="Shkarko PDF" aria-label="Shkarko PDF"
                 >
                   <svg viewBox="0 0 24 24" className="h-5 w-5 fill-none stroke-current stroke-[1.8]">
                     <path d="M12 4v10" />
@@ -139,9 +150,11 @@ export default async function ReportsPage({
                 <p className="text-4xl font-semibold tracking-tight text-slate-950">
                   {report.ordersCount}
                 </p>
-                <span className="pb-1 text-sm font-medium text-emerald-600">
-                  +12.5%
-                </span>
+                {orderChange !== null && (
+                  <span className="pb-1 text-xs font-medium text-slate-700">
+                    {new Intl.NumberFormat("sq-AL", { style: "percent", signDisplay: "exceptZero", maximumFractionDigits: 1 }).format(orderChange)} ndaj muajit paraprak
+                  </span>
+                )}
               </div>
             </div>
           </div>

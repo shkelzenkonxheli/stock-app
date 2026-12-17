@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { claimStockSubmission, lockStockVariants, readStockSubmissionId, rejectStockSubmission } from "@/lib/stock-write";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -59,7 +61,7 @@ async function createTransfer(formData: FormData) {
       const variantId = Number(candidate.variantId);
       const quantity = Number(candidate.quantity);
 
-      if (!variantId || !quantity || quantity <= 0) {
+      if (!Number.isInteger(variantId) || variantId <= 0 || !Number.isInteger(quantity) || quantity <= 0) {
         return null;
       }
 
@@ -69,11 +71,16 @@ async function createTransfer(formData: FormData) {
       (item): item is { variantId: number; quantity: number } => item !== null,
     );
 
-  if (transfers.length === 0) {
+  if (transfers.length !== parsedTransfers.length) {
     redirect("/stock/transfers?error=validation");
   }
 
+  const submissionId = readStockSubmissionId(formData);
+  if (!submissionId) redirect("/stock/transfers?error=validation");
+
   const result = await prisma.$transaction(async (tx) => {
+    if (!(await claimStockSubmission(tx, submissionId))) return { duplicate: true as const };
+    await lockStockVariants(tx, transfers.map(({ variantId }) => variantId));
     const [fromWarehouse, toWarehouse] = await Promise.all([
       tx.warehouse.findUnique({
         where: { id: fromWarehouseId },
@@ -86,7 +93,7 @@ async function createTransfer(formData: FormData) {
     ]);
 
     if (!fromWarehouse?.active || !toWarehouse?.active) {
-      return { ok: false as const, reason: "warehouse" };
+      return rejectStockSubmission(tx, submissionId, { ok: false as const, reason: "warehouse" });
     }
 
     const variants = await tx.variant.findMany({
@@ -102,7 +109,7 @@ async function createTransfer(formData: FormData) {
     });
 
     if (variants.length !== transfers.length) {
-      return { ok: false as const, reason: "variant" };
+      return rejectStockSubmission(tx, submissionId, { ok: false as const, reason: "variant" });
     }
 
     const sourceLevels = await tx.stockLevel.findMany({
@@ -125,7 +132,7 @@ async function createTransfer(formData: FormData) {
     for (const transfer of transfers) {
       const available = sourceMap.get(transfer.variantId) ?? 0;
       if (available < transfer.quantity) {
-        return { ok: false as const, reason: "insufficient" };
+        return rejectStockSubmission(tx, submissionId, { ok: false as const, reason: "insufficient" });
       }
     }
 
@@ -177,6 +184,7 @@ async function createTransfer(formData: FormData) {
     return { ok: true as const };
   });
 
+  if ("duplicate" in result) redirect("/stock/transfers?success=1");
   if (!result.ok) {
     if (result.reason === "sameWarehouse") {
       redirect("/stock/transfers?error=sameWarehouse");
@@ -353,6 +361,7 @@ export default async function TransferStockPage({
 
         <TransferStockForm
           action={createTransfer}
+          submissionId={randomUUID()}
           products={products.map((product) => ({
             id: product.id,
             name: product.name,

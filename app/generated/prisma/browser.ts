@@ -6,7 +6,7 @@
 /*
  * This file should be your main import to use Prisma-related types and utilities in a browser. 
  * Use it to get access to models, enums, and input types.
- * 
+ *
  * This file does not contain a `PrismaClient` class, nor several other helpers that are intended as server-side only.
  * See `client.ts` for the standard, server-side entry point.
  *
@@ -19,51 +19,56 @@ export * as $Enums from './enums'
 export * from './enums';
 /**
  * Model Product
- * 
+ *
  */
 export type Product = Prisma.ProductModel
 /**
  * Model Variant
- * 
+ *
  */
 export type Variant = Prisma.VariantModel
 /**
  * Model StockMovement
- * 
+ *
  */
 export type StockMovement = Prisma.StockMovementModel
 /**
  * Model Warehouse
- * 
+ *
  */
 export type Warehouse = Prisma.WarehouseModel
 /**
  * Model StockLevel
- * 
+ *
  */
 export type StockLevel = Prisma.StockLevelModel
 /**
  * Model StockTransfer
- * 
+ *
  */
 export type StockTransfer = Prisma.StockTransferModel
 /**
  * Model Order
- * 
+ *
  */
 export type Order = Prisma.OrderModel
 /**
  * Model OrderItem
- * 
+ *
  */
 export type OrderItem = Prisma.OrderItemModel
 /**
  * Model User
- * 
+ *
  */
 export type User = Prisma.UserModel
 /**
  * Model Session
- * 
+ *
  */
 export type Session = Prisma.SessionModel
+/**
+ * Model StockSubmission
+ *
+ */
+export type StockSubmission = Prisma.StockSubmissionModel

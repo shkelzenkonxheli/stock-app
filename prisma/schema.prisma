@@ -213,3 +213,8 @@ enum StockMovementReason {
   INCOMING_STOCK
   CUSTOMER_RETURN
 }
+
+model StockSubmission {
+  id        String   @id @db.Uuid
+  createdAt DateTime @default(now())
+}

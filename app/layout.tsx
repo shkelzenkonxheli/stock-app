@@ -195,7 +195,7 @@ export default async function RootLayout({
     : [];
 
   return (
-    <html lang="en" className="light" style={{ colorScheme: "light" }}>
+    <html lang="sq" className="light" style={{ colorScheme: "light" }}>
       <body
         className={`${geistSans.variable} ${geistMono.variable} bg-[#f3f6fb] text-slate-950 antialiased`}
       >

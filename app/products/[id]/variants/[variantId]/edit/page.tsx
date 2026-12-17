@@ -27,6 +27,7 @@ type EditVariantPageProps = {
   }>;
   searchParams?: Promise<{
     error?: string;
+    imageError?: string;
   }>;
 };
 
@@ -53,13 +54,13 @@ async function uploadVariantImage(formData: FormData) {
         ? error.message
         : "Ngarkimi i fotos deshtoi.";
     redirect(
-      `/products/${productId}/variants/${variantId}/edit?error=${encodeURIComponent(message)}`,
+      `/products/${productId}/variants/${variantId}/edit?imageError=${encodeURIComponent(message)}`,
     );
   }
 
   if (!imagePath) {
     redirect(
-      `/products/${productId}/variants/${variantId}/edit?error=${encodeURIComponent("Zgjedh nje foto para upload-it.")}`,
+      `/products/${productId}/variants/${variantId}/edit?imageError=${encodeURIComponent("Zgjedh nje foto para upload-it.")}`,
     );
   }
 
@@ -104,7 +105,7 @@ async function updateVariant(formData: FormData) {
   const color = formData.get("color")?.toString().trim();
   const skuInput = normalizeVariantCode(formData.get("sku")?.toString());
   const barcode = normalizeVariantCode(formData.get("barcode")?.toString());
-  const stock = Number(formData.get("stock"));
+  const version = formData.get("version")?.toString();
   const price = formData.get("price")?.toString().trim();
 
   if (
@@ -112,8 +113,7 @@ async function updateVariant(formData: FormData) {
     !variantId ||
     !size ||
     !color ||
-    Number.isNaN(stock) ||
-    stock < 0 ||
+    !version ||
     !price
   ) {
     return;
@@ -172,6 +172,9 @@ async function updateVariant(formData: FormData) {
       size,
       color,
     });
+  if (skuInput && usedSkus.has(skuInput)) {
+    redirect("/products/" + productId + "/variants/" + variantId + "/edit?error=" + encodeURIComponent("Ky SKU ekziston te nje variant tjeter."));
+  }
   const sku = ensureUniqueSku(baseSku, usedSkus);
   const usedBarcodes = new Set(
     otherVariants
@@ -188,17 +191,29 @@ async function updateVariant(formData: FormData) {
     );
   }
 
-  await prisma.variant.update({
-    where: { id: variantId },
+  if (variant.updatedAt.toISOString() !== version) {
+    redirect( `/products/${productId}/variants/${variantId}/edit?error=${encodeURIComponent("Varianti ka ndryshuar. Kontrollo te dhenat e fundit.")}`);
+  }
+
+  const updated = await prisma.variant.updateMany({
+    where: { id: variantId, updatedAt: variant.updatedAt },
     data: {
       size,
       color,
       sku,
       barcode: nextBarcode,
-      stock,
       price,
     },
+  }).catch((error: unknown) => {
+    if (typeof error !== "object" || error === null || !("code" in error) || error.code !== "P2002") throw error;
+    const target = "meta" in error ? JSON.stringify(error.meta) : "";
+    const field = /barcode/i.test(target) ? "Barcode" : /sku/i.test(target) ? "SKU" : "SKU ose barcode";
+    redirect("/products/" + productId + "/variants/" + variantId + "/edit?error=" + encodeURIComponent(field + " ekziston te nje variant tjeter."));
   });
+
+  if (!updated.count) {
+    redirect( `/products/${productId}/variants/${variantId}/edit?error=${encodeURIComponent("Varianti ka ndryshuar. Kontrollo te dhenat e fundit.")}`);
+  }
 
   revalidatePath("/");
   revalidatePath("/products");
@@ -235,6 +250,9 @@ export default async function EditVariantPage({
 
   const resolvedSearchParams = searchParams ? await searchParams : undefined;
   const errorMessage = resolvedSearchParams?.error?.trim() || null;
+  const errorField = errorMessage && !/sku ose barcode/i.test(errorMessage)
+    ? /barcode/i.test(errorMessage) ? "barcode" : /sku/i.test(errorMessage) ? "sku" : null
+    : null;
 
   return (
     <main className="min-h-screen bg-[linear-gradient(180deg,#f8fafc_0%,#eef2f7_100%)] px-4 py-6 sm:px-6 lg:px-8">
@@ -268,14 +286,6 @@ export default async function EditVariantPage({
           </div>
         </div>
 
-        {errorMessage ? (
-          <FlashMessage
-            type="error"
-            text={errorMessage}
-            className="mt-6 rounded-2xl px-4 py-3 text-sm"
-          />
-        ) : null}
-
         <VariantImageUploadForm
           action={uploadVariantImage}
           productId={productId}
@@ -283,7 +293,7 @@ export default async function EditVariantPage({
           imagePath={variant.imagePath}
           productName={variant.product.name}
           color={variant.color}
-          errorMessage={errorMessage}
+          errorMessage={resolvedSearchParams?.imageError}
         />
 
         <section className="mt-5 rounded-[28px] border border-slate-200 bg-slate-50/70 p-5">
@@ -332,6 +342,8 @@ export default async function EditVariantPage({
         </section>
 
         <form action={updateVariant} className="mt-5 space-y-5">
+          {errorMessage && !errorField && <FlashMessage type="error" text={errorMessage} className="rounded-2xl px-4 py-3 text-sm" />}
+          <input type="hidden" name="version" value={variant.updatedAt.toISOString()} />
           <input type="hidden" name="productId" value={productId} />
           <input type="hidden" name="variantId" value={variant.id} />
 
@@ -370,22 +382,7 @@ export default async function EditVariantPage({
           </div>
 
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
-            <div className="space-y-2">
-              <label
-                htmlFor="stock"
-                className="block text-sm font-medium text-slate-800"
-              >
-                Stoku
-              </label>
-              <input
-                id="stock"
-                name="stock"
-                type="number"
-                min="0"
-                defaultValue={variant.stock}
-                className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none transition focus:border-slate-900 focus:ring-4 focus:ring-slate-200"
-              />
-            </div>
+            <p className="text-sm text-slate-600">Per te korrigjuar stokun, zgjidh depon te Produktet dhe perdor Quick Stock.</p>
 
             <div className="space-y-2">
               <label
@@ -415,13 +412,14 @@ export default async function EditVariantPage({
                 SKU
               </label>
               <input
-                id="sku"
+                id="sku" aria-invalid={errorField === "sku"} aria-describedby={errorField === "sku" ? "sku-error" : undefined}
                 name="sku"
                 type="text"
                 defaultValue={variant.sku ?? ""}
                 placeholder="Leje bosh per gjenerim automatik"
                 className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none transition focus:border-slate-900 focus:ring-4 focus:ring-slate-200"
               />
+              {errorField === "sku" && <p id="sku-error" role="alert" className="text-sm text-rose-700">{errorMessage}</p>}
             </div>
 
             <div className="space-y-2">
@@ -432,13 +430,14 @@ export default async function EditVariantPage({
                 Barcode
               </label>
               <input
-                id="barcode"
+                id="barcode" aria-invalid={errorField === "barcode"} aria-describedby={errorField === "barcode" ? "barcode-error" : undefined}
                 name="barcode"
                 type="text"
                 defaultValue={variant.barcode ?? ""}
                 placeholder="Opsionale"
                 className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none transition focus:border-slate-900 focus:ring-4 focus:ring-slate-200"
               />
+              {errorField === "barcode" && <p id="barcode-error" role="alert" className="text-sm text-rose-700">{errorMessage}</p>}
             </div>
           </div>
 

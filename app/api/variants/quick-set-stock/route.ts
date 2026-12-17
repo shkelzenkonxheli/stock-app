@@ -2,114 +2,72 @@ import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { getCurrentUser, hasRole } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { resolveWarehouseStock } from "@/lib/stock-levels";
+import { lockStockVariants } from "@/lib/stock-write";
 import { getDefaultWarehouse } from "@/lib/warehouses";
 
-type SetStockPayload = {
-  productId?: number;
-  variantId?: number;
-  warehouseId?: number | null;
-  stock?: number;
-};
+type StockUpdate = { variantId: number; expectedStock: number; stock: number };
+const validQuantity = (value: number) => Number.isInteger(value) && value >= 0 && value <= 2147483647;
 
 export async function POST(request: Request) {
-  const currentUser = await getCurrentUser();
-
-  if (!currentUser || !hasRole(currentUser, ["SUPER_ADMIN", "WAREHOUSE"])) {
+  const user = await getCurrentUser();
+  if (!user || !hasRole(user, ["SUPER_ADMIN", "WAREHOUSE"])) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  let payload: SetStockPayload;
-
-  try {
-    payload = (await request.json()) as SetStockPayload;
-  } catch {
-    return NextResponse.json({ error: "Invalid payload" }, { status: 400 });
-  }
-
-  const productId = Number(payload.productId);
-  const variantId = Number(payload.variantId);
-  const requestedWarehouseId = Number(payload.warehouseId);
-  const stock = Number(payload.stock);
-
-  if (
-    !Number.isInteger(productId) ||
-    productId <= 0 ||
-    !Number.isInteger(variantId) ||
-    variantId <= 0 ||
-    !Number.isInteger(stock) ||
-    stock < 0
-  ) {
-    return NextResponse.json({ error: "Te dhenat nuk jane valide." }, { status: 400 });
-  }
-
-  const variant = await prisma.variant.findFirst({
-    where: {
-      id: variantId,
-      productId,
-    },
-    select: {
-      id: true,
-    },
-  });
-
-  if (!variant) {
-    return NextResponse.json({ error: "Varianti nuk u gjet." }, { status: 404 });
+  const payload = await request.json().catch(() => null);
+  const productId = payload?.productId;
+  const warehouseId = payload?.warehouseId;
+  const updates: StockUpdate[] = payload?.updates;
+  if (!validQuantity(productId) || !productId || !validQuantity(warehouseId) || !warehouseId ||
+      !Array.isArray(updates) || !updates.length || updates.length > 200 ||
+      updates.some((row) => !row || !validQuantity(row.variantId) || !row.variantId ||
+        !validQuantity(row.expectedStock) || !validQuantity(row.stock)) ||
+      new Set(updates.map(({ variantId }) => variantId)).size !== updates.length) {
+    return NextResponse.json({ error: "Zgjidh nje depo dhe shkruaj sasi te vlefshme." }, { status: 400 });
   }
 
   const defaultWarehouse = await getDefaultWarehouse();
-  const warehouseId =
-    Number.isInteger(requestedWarehouseId) && requestedWarehouseId > 0
-      ? requestedWarehouseId
-      : defaultWarehouse?.id;
-
-  if (!warehouseId) {
-    return NextResponse.json({ error: "Depoja nuk u gjet." }, { status: 400 });
-  }
-
-  const currentLevel = await prisma.stockLevel.findUnique({
-    where: {
-      variantId_warehouseId: {
-        variantId,
-        warehouseId,
-      },
-    },
-    select: {
-      quantity: true,
-    },
+  const ids = updates.map(({ variantId }) => variantId);
+  const result = await prisma.$transaction(async (tx) => {
+    await lockStockVariants(tx, ids);
+    const warehouse = await tx.warehouse.findUnique({ where: { id: warehouseId }, select: { active: true } });
+    if (!warehouse?.active) return "warehouse";
+    const variants = await tx.variant.findMany({
+      where: { id: { in: ids }, productId, active: true },
+      select: { id: true, stock: true, stockLevels: { select: { warehouseId: true, quantity: true } } },
+    });
+    if (variants.length !== ids.length) return "conflict";
+    const byId = new Map(variants.map((variant) => [variant.id, variant]));
+    for (const update of updates) {
+      const variant = byId.get(update.variantId)!;
+      const stock = resolveWarehouseStock(variant.stockLevels, variant.stock, warehouseId, defaultWarehouse?.id);
+      if (stock !== update.expectedStock) return "conflict";
+    }
+    for (const update of updates) {
+      const variant = byId.get(update.variantId)!;
+      if (!variant.stockLevels.length && variant.stock > 0 && defaultWarehouse && warehouseId !== defaultWarehouse.id) {
+        await tx.stockLevel.create({
+          data: { variantId: variant.id, warehouseId: defaultWarehouse.id, quantity: variant.stock },
+        });
+      }
+      await tx.stockLevel.upsert({
+        where: { variantId_warehouseId: { variantId: variant.id, warehouseId } },
+        update: { quantity: update.stock },
+        create: { variantId: variant.id, warehouseId, quantity: update.stock },
+      });
+      const totals = await tx.stockLevel.aggregate({ where: { variantId: variant.id }, _sum: { quantity: true } });
+      await tx.variant.update({ where: { id: variant.id }, data: { stock: totals._sum.quantity ?? 0 } });
+    }
+    return "saved";
   });
 
-  const currentWarehouseStock = currentLevel?.quantity ?? 0;
-  const delta = stock - currentWarehouseStock;
-
-  await prisma.$transaction([
-    prisma.variant.update({
-      where: { id: variantId },
-      data: {
-        stock: {
-          increment: delta,
-        },
-      },
-    }),
-    prisma.stockLevel.upsert({
-      where: {
-        variantId_warehouseId: {
-          variantId,
-          warehouseId,
-        },
-      },
-      update: {
-        quantity: stock,
-      },
-      create: {
-        variantId,
-        warehouseId,
-        quantity: stock,
-      },
-    }),
-  ]);
-
+  if (result === "warehouse") return NextResponse.json({ error: "Depoja nuk u gjet." }, { status: 400 });
+  if (result === "conflict") {
+    return NextResponse.json({ error: "Stoku ka ndryshuar. Rifresko listen dhe kontrollo sasite para ruajtjes." }, { status: 409 });
+  }
+  revalidatePath("/");
   revalidatePath("/products");
   revalidatePath(`/products/${productId}`);
-
-  return NextResponse.json({ ok: true, stock });
+  return NextResponse.json({ ok: true });
 }

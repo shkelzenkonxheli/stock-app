@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { claimStockSubmission, lockStockVariants, readStockSubmissionId, rejectStockSubmission } from "@/lib/stock-write";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { FlashMessage } from "@/app/components/flash-message";
@@ -16,7 +18,7 @@ type NewOrderPageProps = {
   }>;
 };
 
-async function createOrder(formData: FormData) {
+async function createOrder(_previous: string | null, formData: FormData): Promise<string | null> {
   "use server";
 
   await requireRole(["SUPER_ADMIN", "SELLER"]);
@@ -28,25 +30,27 @@ async function createOrder(formData: FormData) {
     | undefined;
   const itemsRaw = formData.get("items")?.toString();
   const customerName = formData.get("customerName")?.toString().trim();
-  const phone = formData.get("phone")?.toString().trim();
+  const phone = formData.get("phone")?.toString().trim().replace(/[ ()-]/g, "") ?? "";
   const instagram = formData.get("instagram")?.toString().trim();
   const notes = formData.get("notes")?.toString().trim();
   const requestedWarehouseId = Number(formData.get("warehouseId"));
 
-  if (!source || !itemsRaw || !customerName || !phone || !requestedWarehouseId) {
-    redirect("/orders/new?error=validation");
+  if (!source || !itemsRaw || !customerName || !requestedWarehouseId) {
+    return getErrorMessage("validation");
   }
+
+  if (!/^\+?[0-9]{7,15}$/.test(phone)) return "Shkruaj nje numer telefoni te vlefshem me 7 deri ne 15 shifra.";
 
   let parsedItems: unknown;
 
   try {
     parsedItems = JSON.parse(itemsRaw);
   } catch {
-    redirect("/orders/new?error=validation");
+    return getErrorMessage("validation");
   }
 
   if (!Array.isArray(parsedItems) || parsedItems.length === 0) {
-    redirect("/orders/new?error=validation");
+    return getErrorMessage("validation");
   }
 
   const items = parsedItems
@@ -55,32 +59,35 @@ async function createOrder(formData: FormData) {
         return null;
       }
 
-      const candidate = item as { variantId?: unknown; quantity?: unknown };
+      const candidate = item as { variantId?: unknown; quantity?: unknown; color?: unknown; size?: unknown; price?: unknown };
       const variantId = Number(candidate.variantId);
       const quantity = Number(candidate.quantity);
 
-      if (!variantId || Number.isNaN(quantity) || quantity <= 0) {
+      if (!variantId || !Number.isSafeInteger(quantity) || quantity <= 0) {
         return null;
       }
 
-      return { variantId, quantity };
+      return { variantId, quantity, color: candidate.color, size: candidate.size, price: candidate.price };
     })
-    .filter(
-      (item): item is { variantId: number; quantity: number } => item !== null,
-    );
+    .filter((item) => item !== null);
 
-  if (items.length === 0) {
-    redirect("/orders/new?error=validation");
+  if (items.length !== parsedItems.length) {
+    return getErrorMessage("validation");
   }
 
+  const submissionId = readStockSubmissionId(formData);
+  if (!submissionId) return getErrorMessage("validation");
+
   const result = await prisma.$transaction(async (tx) => {
+    if (!(await claimStockSubmission(tx, submissionId))) return { duplicate: true as const };
+    await lockStockVariants(tx, items.map(({ variantId }) => variantId));
     const warehouse = await tx.warehouse.findUnique({
       where: { id: requestedWarehouseId },
       select: { id: true, active: true },
     });
 
     if (!warehouse?.active) {
-      return { ok: false as const, reason: "warehouse" };
+      return rejectStockSubmission(tx, submissionId, { ok: false as const, reason: "warehouse" });
     }
 
     const variants = await tx.variant.findMany({
@@ -93,6 +100,10 @@ async function createOrder(formData: FormData) {
       select: {
         id: true,
         productId: true,
+        active: true,
+        color: true,
+        size: true,
+        price: true,
         stock: true,
         stockLevels: {
           where: { warehouseId: requestedWarehouseId },
@@ -104,7 +115,7 @@ async function createOrder(formData: FormData) {
     });
 
     if (variants.length !== items.length) {
-      return { ok: false as const, reason: "variant" };
+      return rejectStockSubmission(tx, submissionId, { ok: false as const, reason: "variant" });
     }
 
     const variantsById = new Map(
@@ -114,14 +125,21 @@ async function createOrder(formData: FormData) {
     for (const item of items) {
       const variant = variantsById.get(item.variantId);
 
-      if (!variant) {
-        return { ok: false as const, reason: "variant" };
+      if (!variant?.active) {
+        return rejectStockSubmission(tx, submissionId, { ok: false as const, reason: "variant" });
       }
 
+      if (item.color !== variant.color || item.size !== variant.size || item.price !== Number(variant.price)) {
+        return rejectStockSubmission(tx, submissionId, { ok: false as const, reason: "changed" });
+      }
       const warehouseStock = variant.stockLevels[0]?.quantity ?? 0;
 
       if (warehouseStock < item.quantity) {
-        return { ok: false as const, reason: "stock" };
+        return rejectStockSubmission(tx, submissionId, {
+          ok: false as const,
+          reason: "stock",
+          message: "Nr " + variant.size + ", " + variant.color + ": ne depo ka " + warehouseStock + " cope, ndersa ke kerkuar " + item.quantity + ".",
+        });
       }
     }
 
@@ -182,8 +200,9 @@ async function createOrder(formData: FormData) {
     };
   });
 
+  if ("duplicate" in result) redirect("/orders");
   if (!result.ok) {
-    redirect(`/orders/new?error=${result.reason}`);
+    return "message" in result && typeof result.message === "string" ? result.message : getErrorMessage(result.reason);
   }
 
   revalidatePath("/");
@@ -199,6 +218,8 @@ async function createOrder(formData: FormData) {
 
 function getErrorMessage(error?: string) {
   switch (error) {
+    case "changed":
+      return "Cmimi, ngjyra ose numri ka ndryshuar. Ringarko variantin para se ta ruash porosine.";
     case "stock":
       return "Nuk ka stok te mjaftueshem per kete variant.";
     case "variant":
@@ -285,6 +306,7 @@ export default async function NewOrderPage({
 
         <OrderForm
           action={createOrder}
+          submissionId={randomUUID()}
           warehouses={warehouses.map((warehouse) => ({
             id: warehouse.id,
             name: warehouse.name,

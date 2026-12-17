@@ -1,3 +1,4 @@
+import { lockStockVariants } from "@/lib/stock-write";
 import type { Prisma } from "@/app/generated/prisma/client";
 
 // Run inside a transaction: claiming the status locks the order against duplicate returns.
@@ -20,8 +21,8 @@ export async function cancelOrderAndRestoreStock(tx: Prisma.TransactionClient, o
 
   const items = order.items.length > 0 ? order.items
     : order.variantId && order.quantity ? [{ variantId: order.variantId, quantity: order.quantity }] : [];
+  await lockStockVariants(tx, items.map(({ variantId }) => variantId));
   for (const item of [...items].sort((a, b) => a.variantId - b.variantId)) {
-    await tx.variant.update({ where: { id: item.variantId }, data: { active: true } });
     const variant = await tx.variant.findUniqueOrThrow({
       where: { id: item.variantId }, select: { stock: true, stockLevels: true },
     });
@@ -38,8 +39,9 @@ export async function cancelOrderAndRestoreStock(tx: Prisma.TransactionClient, o
       create: { variantId: item.variantId, warehouseId, quantity: item.quantity },
       update: { quantity: { increment: item.quantity } },
     });
+    const levels = await tx.stockLevel.aggregate({ where: { variantId: item.variantId }, _sum: { quantity: true } });
     await tx.variant.update({
-      where: { id: item.variantId }, data: { stock: { increment: item.quantity }, active: true },
+      where: { id: item.variantId }, data: { stock: levels._sum.quantity ?? 0 },
     });
     await tx.stockMovement.create({
       data: { variantId: item.variantId, warehouseId, quantity: item.quantity, reason: "CUSTOMER_RETURN" },

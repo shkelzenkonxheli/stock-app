@@ -16,7 +16,7 @@ export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const defaultMonth = getMonthStringInTimeZone(new Date(), BUSINESS_TIME_ZONE);
   const rawMonth = searchParams.get("month")?.trim() || defaultMonth;
-  const selectedMonth = /^\d{4}-\d{2}$/.test(rawMonth) ? rawMonth : defaultMonth;
+  const selectedMonth = /^[1-9]\d{3}-(?:0[1-9]|1[0-2])$/.test(rawMonth) ? rawMonth : defaultMonth;
 
   const report = await getMonthlySalesReport(selectedMonth);
   const document = createElement(ReportPdfDocument, { report }) as ReactElement<

@@ -433,6 +433,7 @@ export default async function OrdersPage({
           ) : (
             <>
               <OrdersManager
+                key={normalizedOrders.map(({ id }) => id).join(",")}
                 orders={normalizedOrders}
                 canDeleteOrders={canDeleteOrders}
                 canCancelOrders={canCreateOrders}

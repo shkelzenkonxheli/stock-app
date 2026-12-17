@@ -30,7 +30,7 @@ type NewProductVariantPageProps = {
   }>;
 };
 
-async function createVariants(formData: FormData) {
+async function createVariants(_previous: string | null, formData: FormData): Promise<string | null> {
   "use server";
 
   await requireRole(["SUPER_ADMIN"]);
@@ -40,7 +40,7 @@ async function createVariants(formData: FormData) {
   const file = formData.get("image");
 
   if (!productId || !rowsRaw) {
-    return;
+    return "Kontrollo te dhenat e variantit.";
   }
 
   let parsedRows: unknown;
@@ -48,11 +48,11 @@ async function createVariants(formData: FormData) {
   try {
     parsedRows = JSON.parse(rowsRaw);
   } catch {
-    return;
+    return "Kontrollo te dhenat e variantit.";
   }
 
   if (!Array.isArray(parsedRows)) {
-    return;
+    return "Kontrollo te dhenat e variantit.";
   }
 
   const normalizedRows = parsedRows
@@ -79,7 +79,7 @@ async function createVariants(formData: FormData) {
       const stock = Number(candidate.stock);
       const price = String(candidate.price ?? "").trim();
 
-      if (!size || !color || Number.isNaN(stock) || stock < 0 || !price) {
+      if (!size || !color || !String(candidate.stock ?? "").trim() || !Number.isSafeInteger(stock) || stock < 0 || !/^\d{1,8}(?:\.\d{1,2})?$/.test(price)) {
         return null;
       }
 
@@ -95,8 +95,9 @@ async function createVariants(formData: FormData) {
     })
     .filter((row): row is NonNullable<typeof row> => row !== null);
 
-  if (normalizedRows.length === 0) {
-    return;
+  if (!normalizedRows.length || normalizedRows.length !== parsedRows.length) {
+    const invalidRow = parsedRows.findIndex((row) => !row?.size?.trim?.() || !row?.color?.trim?.() || !String(row?.stock ?? "").trim() || !Number.isSafeInteger(Number(row.stock)) || Number(row.stock) < 0 || !/^\d{1,8}(?:\.\d{1,2})?$/.test(String(row?.price ?? "").trim()));
+    return invalidRow >= 0 ? `Kontrollo numrin, ngjyren, stokun dhe cmimin ne rreshtin ${invalidRow + 1}.` : "Shto te pakten nje variant.";
   }
 
   const [existingProductVariants, existingVariantCodes] = await Promise.all([
@@ -125,7 +126,7 @@ async function createVariants(formData: FormData) {
   });
 
   if (!product) {
-    return;
+    return "Kontrollo te dhenat e variantit.";
   }
 
   let uploadedImagePath: string | null = null;
@@ -138,9 +139,7 @@ async function createVariants(formData: FormData) {
         error instanceof ProductImageUploadError
           ? error.message
           : "Ngarkimi i fotos deshtoi.";
-      redirect(
-        `/products/${productId}/variants/new?error=${encodeURIComponent(message)}`,
-      );
+      return message;
     }
   }
 
@@ -176,11 +175,7 @@ async function createVariants(formData: FormData) {
     const [firstDuplicate] = [...duplicateRowsInRequest];
     const [size, color] = firstDuplicate.split("::");
 
-    redirect(
-      `/products/${productId}/variants/new?error=${encodeURIComponent(
-        `Varianti Nr ${size} / ${color} eshte shkruar me shume se nje here.`,
-      )}`,
-    );
+    return `Varianti Nr ${size} / ${color} eshte shkruar me shume se nje here.`;
   }
 
   const alreadyExistingRows = normalizedRows.filter((row) =>
@@ -190,22 +185,14 @@ async function createVariants(formData: FormData) {
   if (alreadyExistingRows.length > 0) {
     const firstExisting = alreadyExistingRows[0];
 
-    redirect(
-      `/products/${productId}/variants/new?error=${encodeURIComponent(
-        `Ngjyra ${firstExisting.color} ekziston tashme per kete produkt. Per numra te rinj perdor menaxhimin e stokut.`,
-      )}`,
-    );
+    return `Ngjyra ${firstExisting.color} ekziston tashme per kete produkt. Per numra te rinj perdor menaxhimin e stokut.`;
   }
 
   if (normalizedRows.length > 0) {
     const defaultWarehouse = await getDefaultWarehouse();
 
     if (!defaultWarehouse) {
-      redirect(
-        `/products/${productId}/variants/new?error=${encodeURIComponent(
-          "Nuk u gjet depoja default. Vendose fillimisht Depo 1 si default.",
-        )}`,
-      );
+      return "Nuk u gjet depoja default. Vendose fillimisht Depo 1 si default.";
     }
 
     await prisma.$transaction(async (tx) => {

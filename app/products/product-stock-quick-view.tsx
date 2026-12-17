@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { StockActionsPopover } from "@/app/components/stock-actions-popover";
 import { UploadedImage } from "@/app/components/uploaded-image";
@@ -202,6 +202,8 @@ export function ProductStockQuickView({
   canDeleteColor = false,
 }: ProductStockQuickViewProps) {
   const router = useRouter();
+  const stockPanelRef = useRef<HTMLDivElement>(null);
+  const stockTriggerRef = useRef<HTMLButtonElement>(null);
   const [showStock, setShowStock] = useState(false);
   const [optimisticName, setOptimisticName] = useState<{ previous: string; next: string } | null>(null);
   const productName = optimisticName?.previous === initialProductName ? optimisticName.next : initialProductName;
@@ -215,6 +217,7 @@ export function ProductStockQuickView({
   } | null>(null);
   const [successToast, setSuccessToast] = useState<string | null>(null);
 
+  const quickReceiptId = useRef("");
   const [stockEditorColor, setStockEditorColor] = useState<string | null>(null);
   const [stockInputs, setStockInputs] = useState<Record<number, string>>({});
   const [stockReason, setStockReason] = useState<StockReason>("INCOMING_STOCK");
@@ -222,6 +225,7 @@ export function ProductStockQuickView({
   const [savingStock, setSavingStock] = useState(false);
 
   const [editStockColor, setEditStockColor] = useState<string | null>(null);
+  const [editStockSnapshot, setEditStockSnapshot] = useState<Record<number, number>>({});
   const [editStockInputs, setEditStockInputs] = useState<Record<number, string>>({});
   const [editStockError, setEditStockError] = useState<string | null>(null);
   const [savingEditStock, setSavingEditStock] = useState(false);
@@ -254,6 +258,36 @@ export function ProductStockQuickView({
   useEffect(() => {
     setVariantsState(variants);
   }, [variants]);
+
+  const hasNestedOverlay = Boolean(showModelEditor || colorEditTarget || previewImage || deleteColorTarget ||
+    stockEditorColor || editStockColor || numberEditorColor || showVariantCreator);
+
+  useEffect(() => {
+    const panel = stockPanelRef.current;
+    if (!showStock || hasNestedOverlay || !panel) return;
+    if (!panel.contains(document.activeElement)) panel.focus();
+
+    function handleKey(event: KeyboardEvent) {
+      if (event.defaultPrevented || !panel) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setShowStock(false);
+        stockTriggerRef.current?.focus();
+      }
+      if (event.key !== "Tab") return;
+      const focusable = Array.from(panel.querySelectorAll<HTMLElement>("button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled)"))
+        .filter((element) => element.tabIndex >= 0 && element.getClientRects().length > 0);
+      const first = focusable[0];
+      const last = focusable.at(-1);
+      const current = document.activeElement;
+      if (!panel.contains(current) || (event.shiftKey ? current === first || current === panel : current === last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
+      }
+    }
+    document.addEventListener("keydown", handleKey);
+    return () => document.removeEventListener("keydown", handleKey);
+  }, [showStock, hasNestedOverlay]);
 
   const groupedVariants = useMemo(() => {
     const sorted = variantsState
@@ -298,6 +332,7 @@ export function ProductStockQuickView({
   function openStockEditor(color: string, variantsToEdit: ProductQuickVariant[]) {
     setOpenColorActions(null);
     setEditStockColor(color);
+    setEditStockSnapshot(Object.fromEntries(variantsToEdit.map(({ id, stock }) => [id, stock])));
     setEditStockInputs(Object.fromEntries(variantsToEdit.map(({ id, stock }) => [id, String(stock)])));
     setEditStockError(null);
   }
@@ -426,6 +461,7 @@ export function ProductStockQuickView({
           productId,
           warehouseId: selectedWarehouseId,
           reason: stockReason,
+          submissionId: quickReceiptId.current,
           updates,
         }),
       });
@@ -460,20 +496,27 @@ export function ProductStockQuickView({
   }
 
   async function saveEditedStock() {
+    if (!selectedWarehouseId) {
+      setEditStockError("Zgjidh depon para ndryshimit te stokut.");
+      return;
+    }
+    if (colorVariantsForEdit.some(({ id }) => !editStockInputs[id]?.trim())) {
+      setEditStockError("Ploteso sasine per secilin numer. Shkruaj 0 per stok bosh.");
+      return;
+    }
     const updates = colorVariantsForEdit
       .map((variant) => ({
         variantId: variant.id,
-        currentStock: variant.stock,
+        currentStock: editStockSnapshot[variant.id],
         nextStock: Number(editStockInputs[variant.id]),
-      }))
-      .filter(
-        (item) =>
-          Number.isInteger(item.nextStock) &&
-          item.nextStock >= 0 &&
-          item.nextStock !== item.currentStock,
-      );
+      }));
+    if (updates.some(({ nextStock }) => !Number.isSafeInteger(nextStock) || nextStock < 0)) {
+      setEditStockError("Sasia duhet te jete numer i plote nga zero e lart.");
+      return;
+    }
+    const changes = updates.filter(({ currentStock, nextStock }) => currentStock !== nextStock);
 
-    if (updates.length === 0) {
+    if (changes.length === 0) {
       setEditStockError("Ndrysho te pakten nje stok per ta ruajtur.");
       return;
     }
@@ -482,27 +525,20 @@ export function ProductStockQuickView({
     setEditStockError(null);
 
     try {
-      const responses = await Promise.all(
-        updates.map((item) =>
-          fetch("/api/variants/quick-set-stock", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-              productId,
-              variantId: item.variantId,
-              warehouseId: selectedWarehouseId,
-              stock: item.nextStock,
-            }),
-          }),
-        ),
-      );
+      const response = await fetch("/api/variants/quick-set-stock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productId,
+          warehouseId: selectedWarehouseId,
+          updates: changes.map(({ variantId, currentStock, nextStock }) => ({
+            variantId, expectedStock: currentStock, stock: nextStock,
+          })),
+        }),
+      });
 
-      const failed = responses.find((response) => !response.ok);
-
-      if (failed) {
-        const data = (await failed.json().catch(() => null)) as
+      if (!response.ok) {
+        const data = (await response.json().catch(() => null)) as
           | { error?: string }
           | null;
         setEditStockError(data?.error ?? "Ndryshimi i stokut deshtoi.");
@@ -510,7 +546,7 @@ export function ProductStockQuickView({
       }
 
       const updateMap = new Map(
-        updates.map((item) => [item.variantId, item.nextStock]),
+        changes.map((item) => [item.variantId, item.nextStock]),
       );
 
       setVariantsState((current) =>
@@ -778,16 +814,16 @@ export function ProductStockQuickView({
       const data = (await response.json().catch(() => null)) as
         | {
             error?: string;
-            deletedVariantIds?: number[];
+            archivedVariantIds?: number[];
           }
         | null;
 
-      if (!response.ok || !data?.deletedVariantIds) {
+      if (!response.ok || !data?.archivedVariantIds) {
         setDeleteColorError(data?.error ?? "Arkivimi i ngjyres deshtoi.");
         return;
       }
 
-      const deletedIds = new Set(data.deletedVariantIds);
+      const deletedIds = new Set(data.archivedVariantIds);
       setVariantsState((current) =>
         current.filter((variant) => !deletedIds.has(variant.id)),
       );
@@ -835,6 +871,7 @@ export function ProductStockQuickView({
 
         <button
           type="button"
+          ref={stockTriggerRef}
           onClick={() => setShowStock(true)}
           className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 ${stockButtonClassName}`}
           aria-label="Stoku"
@@ -860,9 +897,10 @@ export function ProductStockQuickView({
       {showStock ? (
         <div
           className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/55 p-3 sm:p-4"
-          onClick={() => setShowStock(false)}
+          onClick={() => { setShowStock(false); stockTriggerRef.current?.focus(); }}
         >
           <div
+            ref={stockPanelRef} role="dialog" aria-modal={!hasNestedOverlay} aria-label={productName + " · Stoku"} tabIndex={-1}
             className="flex max-h-[calc(100vh-24px)] w-full max-w-3xl flex-col overflow-hidden rounded-[28px] bg-white shadow-2xl sm:max-h-[calc(100vh-32px)]"
             onClick={(event) => event.stopPropagation()}
           >
@@ -1016,6 +1054,7 @@ export function ProductStockQuickView({
                                   type="button"
                                   onClick={() => {
                                     setOpenColorActions(null);
+                                    quickReceiptId.current = crypto.randomUUID();
                                     setStockEditorColor(color);
                                     setStockInputs({});
                                     setStockReason("INCOMING_STOCK");

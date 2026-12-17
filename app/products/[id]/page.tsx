@@ -255,26 +255,7 @@ export default async function ProductDetailsPage({
     active: true,
     ...(selectedSize ? { size: selectedSize } : {}),
     ...(selectedColor ? { color: selectedColor } : {}),
-    ...(!selectedWarehouseId && selectedStock === "in"
-      ? {
-          stock: {
-            gt: 0,
-          },
-        }
-      : {}),
-    ...(!selectedWarehouseId && selectedStock === "low"
-      ? {
-          stock: {
-            gt: 0,
-            lte: 5,
-          },
-        }
-      : {}),
-    ...(!selectedWarehouseId && selectedStock === "out"
-      ? {
-          stock: 0,
-        }
-      : {}),
+
   };
 
   const selectedWarehouseHidden = resolvedSearchParams?.warehouse?.trim() || "";
@@ -324,17 +305,7 @@ export default async function ProductDetailsPage({
         barcode: true,
         imagePath: true,
         stock: true,
-        ...(selectedWarehouseId
-          ? {
-              stockLevels: {
-                where: { warehouseId: selectedWarehouseId },
-                select: {
-                  warehouseId: true,
-                  quantity: true,
-                },
-              },
-            }
-          : {}),
+        stockLevels: { select: { warehouseId: true, quantity: true } },
         price: true,
       },
       orderBy: [{ color: "asc" }, { size: "asc" }],
@@ -349,17 +320,7 @@ export default async function ProductDetailsPage({
         barcode: true,
         imagePath: true,
         stock: true,
-        ...(selectedWarehouseId
-          ? {
-              stockLevels: {
-                where: { warehouseId: selectedWarehouseId },
-                select: {
-                  warehouseId: true,
-                  quantity: true,
-                },
-              },
-            }
-          : {}),
+        stockLevels: { select: { warehouseId: true, quantity: true } },
         price: true,
       },
       orderBy: [{ color: "asc" }, { size: "asc" }],
@@ -384,26 +345,12 @@ export default async function ProductDetailsPage({
   );
   const colors = [...new Set(allVariants.map((variant) => variant.color))];
   const sizes = [...new Set(allVariants.map((variant) => variant.size))];
-  const visibleVariants = selectedWarehouseId
-    ? filteredVariants.filter((variant) => {
-        const warehouseStock = resolveWarehouseStock(
-          Array.isArray(variant.stockLevels) ? variant.stockLevels : undefined,
-          variant.stock,
-          selectedWarehouseId,
-          defaultWarehouseId,
-        );
-        if (selectedStock === "in") return warehouseStock > 0;
-        if (selectedStock === "low") {
-          return warehouseStock > 0 && warehouseStock <= 5;
-        }
-        if (selectedStock === "out") return false;
-        return warehouseStock > 0;
-      })
-    : filteredVariants.filter((variant) => {
-        if (selectedStock === "out") return false;
-
-        return variant.stock > 0;
-      });
+  const visibleVariants = filteredVariants.filter((variant) => {
+    const quantity = resolveWarehouseStock(variant.stockLevels, variant.stock, selectedWarehouseId, defaultWarehouseId);
+    if (selectedStock === "out") return quantity === 0;
+    if (selectedStock === "low") return quantity > 0 && quantity <= 5;
+    return quantity > 0;
+  });
   const canManageInventory = hasRole(currentUser, ["SUPER_ADMIN"]);
   const latestMovements = product.variants
     .flatMap((variant) => variant.stockMovements)
@@ -513,6 +460,7 @@ export default async function ProductDetailsPage({
               </div>
 
               <VariantsManager
+                key={JSON.stringify([selectedSize, selectedColor, selectedStock, selectedWarehouse])}
                 productId={product.id}
                 productName={product.name}
                 canManageInventory={canManageInventory}
