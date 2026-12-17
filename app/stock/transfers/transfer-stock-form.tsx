@@ -298,7 +298,7 @@ export function TransferStockForm({
               Brandi
             </span>
             <select
-              value={selectedBrand}
+              data-picker-trigger value={selectedBrand}
               onChange={(event) => {
                 setSelectedBrand(event.target.value);
                 setProductId("");

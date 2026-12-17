@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useDialogFocus } from "./use-dialog-focus";
 import { UploadedImage } from "@/app/components/uploaded-image";
 
 type ProductOption = {
@@ -51,6 +52,8 @@ export function ProductModelPicker({
   const dropdownRef = useRef<HTMLDivElement>(null);
   const isControlled = typeof open === "boolean";
   const isOpen = isControlled ? open : internalOpen;
+
+  useDialogFocus(modalRef, isOpen && displayMode === "modalCards");
 
   const setIsOpen = useCallback((next: boolean | ((current: boolean) => boolean)) => {
     const resolved = typeof next === "function" ? next(isOpen) : next;
@@ -271,7 +274,7 @@ export function ProductModelPicker({
                   setIsOpen(false);
                 }}
                 className="inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 transition hover:bg-slate-50"
-                aria-label="Mbyll"
+                autoFocus aria-label="Mbyll"
               >
                 <svg
                   aria-hidden="true"

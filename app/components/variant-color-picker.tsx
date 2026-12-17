@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useDialogFocus } from "./use-dialog-focus";
 import { UploadedImage } from "@/app/components/uploaded-image";
 
 type VariantOption = {
@@ -58,6 +59,8 @@ export function VariantColorPicker({
   const [internalOpen, setInternalOpen] = useState(false);
   const [activeColorKey, setActiveColorKey] = useState<string | null>(null);
   const [hoverPreview, setHoverPreview] = useState<HoverPreview | null>(null);
+  const colorsModalRef = useRef<HTMLDivElement>(null);
+  const sizesModalRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const isControlled = typeof open === "boolean";
@@ -119,6 +122,9 @@ export function VariantColorPicker({
 
   const activeColor =
     colorGroups.find((group) => group.key === activeColorKey) ?? null;
+
+  useDialogFocus(colorsModalRef, isOpen && displayMode === "modalCards" && !activeColor);
+  useDialogFocus(sizesModalRef, Boolean(activeColor));
 
   const selectedColorKey =
     colorGroups.find((group) =>
@@ -363,10 +369,10 @@ export function VariantColorPicker({
                 setHoverPreview(null);
                 setIsOpen(false);
               }}
-              className="absolute inset-0"
+              className="absolute inset-0" tabIndex={-1}
               aria-label="Mbyll zgjedhjen e ngjyres"
             />
-            <div className="relative z-[116] flex max-h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-[26px] border border-slate-200 bg-white shadow-[0_24px_80px_rgba(15,23,42,0.22)]">
+            <div ref={colorsModalRef} role="dialog" aria-modal={!activeColor} aria-label="Zgjidh ngjyren" className="relative z-[116] flex max-h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-[26px] border border-slate-200 bg-white shadow-[0_24px_80px_rgba(15,23,42,0.22)]">
               <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4">
                 <div className="flex items-center gap-3">
                   {onBack ? (
@@ -495,10 +501,10 @@ export function VariantColorPicker({
               }
               setActiveColorKey(null);
             }}
-            className="absolute inset-0"
+            className="absolute inset-0" tabIndex={-1}
             aria-label="Mbyll zgjedhjen e numrit"
           />
-          <div className="relative z-[121] w-full max-w-md overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-[0_24px_80px_rgba(15,23,42,0.22)]">
+          <div ref={sizesModalRef} role="dialog" aria-modal="true" aria-label="Zgjidh numrin" className="relative z-[121] w-full max-w-md overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-[0_24px_80px_rgba(15,23,42,0.22)]">
             <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4">
               <div className="flex items-center gap-3">
                 <span className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
