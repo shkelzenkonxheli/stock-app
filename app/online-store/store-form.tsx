@@ -7,7 +7,7 @@ import { HomeCollectionsPanel } from "./home-collections-panel";
 import type { HomeCollections } from "./home-collections";
 import { OffersPanel } from "./offers-panel";
 import type { OfferSettings } from "./offers";
-import type { StoreBanner } from "./banners";
+import { brandDestination, type StoreBanner } from "./banners";
 
 type Color = { key: string; label: string; image: string | null; stock: Record<number, number>; onlineStock: number; inStockPriceCents: number | null; eligible: boolean; priceCents: number };
 type Product = { id: number; name: string; brand: string; colors: Color[]; priceCents: number };
@@ -109,6 +109,7 @@ export function StoreForm({ products, warehouses, initial }: Props) {
   const highlighted = new Set(Object.values(collections).flat());
   const search = query.trim().toLocaleLowerCase("sq");
   const brands = [...new Set(products.map(({ brand }) => brand).filter(Boolean))].sort((a,b) => a.localeCompare(b,"sq"));
+  const bannerBrands = new Map(brands.filter((brand) => brand.trim()).map((brand) => [brandDestination(brand), brand.trim()]));
   const namedWarehouses = warehouses.filter(({ name }) => /^(lipjan|prishtin[ëa]?)$/i.test(name.trim()));
   const onlineWarehouses = namedWarehouses.length ? namedWarehouses : warehouses.filter(({ id }) => id === Number(warehouse));
   const isPublished = (id: number, key: string) => colorSelections[id]?.includes(key) ?? false;
@@ -288,8 +289,11 @@ export function StoreForm({ products, warehouses, initial }: Props) {
                 }}>
                   <option value="">Pa lidhje</option><option value="/produktet">Produktet</option>
                   <option value="/produktet?offers=1">Ofertat</option>
-                  {href && !["/produktet", "/produktet?offers=1"].includes(href) && !products.some(({ id }) => href === "/produktet/" + id) &&
+                  {href && !bannerBrands.has(href) && !["/produktet", "/produktet?offers=1"].includes(href) && !products.some(({ id }) => href === "/produktet/" + id) &&
                     <option value={href}>Destinacioni ekzistues</option>}
+                  <optgroup label="Markë">
+                    {[...bannerBrands].map(([destination, brand]) => <option key={destination} value={destination}>{brand}</option>)}
+                  </optgroup>
                   {products.filter(({ id }) => visible.has(id) || href === "/produktet/" + id).map(({ id, name }) => <option key={id} value={`/produktet/${id}`}>{name}</option>)}
                 </select>
               </label>

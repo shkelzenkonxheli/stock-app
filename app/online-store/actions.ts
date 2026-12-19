@@ -70,7 +70,10 @@ export async function saveOnlineStore(_: SaveState, form: FormData): Promise<Sav
       return { error: true, message: "Për koleksionet zgjidh deri në 4 modele të publikuara." };
     }
   }
-  const presentation = { ...(homeCollections ? { homeCollections } : {}), ...(text("bannerChanges") === "1" ? { banners } : {}), ...offers, ...(colorSelections ? { colorSelections } : {}) };
+  const storedBanners = banners.map(({ href, ...banner }) => href?.startsWith("/produktet?brand=")
+    ? { ...banner, brand: new URLSearchParams(href.slice(href.indexOf("?") + 1)).get("brand") }
+    : { ...banner, ...(href ? { href } : {}) });
+  const presentation = { ...(homeCollections ? { homeCollections } : {}), ...(text("bannerChanges") === "1" ? { banners: storedBanners } : {}), ...offers, ...(colorSelections ? { colorSelections } : {}) };
   const publishedSet = new Set(published);
   if (featured.length > 8 || featured.some((id) => !publishedSet.has(id))) {
     return { error: true, message: "Ballina pranon deri në 8 produkte të publikuara." };
