@@ -187,11 +187,6 @@ export async function POST(request: Request) {
     );
   }
 
-  const usedSkus = new Set(
-    product.variants
-      .map((variant) => variant.sku)
-      .filter((sku): sku is string => Boolean(sku)),
-  );
   const usedBarcodes = new Set(
     product.variants
       .map((variant) => variant.barcode)
@@ -236,6 +231,11 @@ export async function POST(request: Request) {
     size,
     color,
   });
+  const matchingSkus = await prisma.variant.findMany({
+    where: { OR: [{ sku: baseSku }, { sku: { startsWith: `${baseSku}-` } }] },
+    select: { sku: true },
+  });
+  const usedSkus = new Set(matchingSkus.flatMap(({ sku }) => sku ? [sku] : []));
 
   const createdVariant = await prisma.variant.create({
     data: {
