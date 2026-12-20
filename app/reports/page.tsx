@@ -4,12 +4,7 @@ import { AutoPrintOnMount } from "./auto-print-on-mount";
 import { TopModelsPanel } from "./top-models-panel";
 import { prisma } from "@/lib/prisma";
 import { requireRole } from "@/lib/auth";
-import {
-  BUSINESS_TIME_ZONE,
-  getMonthStringInTimeZone,
-  getTimeZoneMonthBounds,
-  getMonthlySalesReport,
-} from "@/lib/reports/monthly-sales-report";
+import { getSalesReport, getSalesReportPeriod } from "@/lib/reports/monthly-sales-report";
 
 export const metadata = {
   title: "Raportet",
@@ -18,6 +13,7 @@ export const metadata = {
 type ReportsPageProps = {
   searchParams?: Promise<{
     month?: string;
+    year?: string;
     print?: string;
   }>;
 };
@@ -59,20 +55,16 @@ export default async function ReportsPage({
 
   const resolvedSearchParams = searchParams ? await searchParams : undefined;
   const isPrint = resolvedSearchParams?.print === "1";
-  const defaultMonth = getMonthStringInTimeZone(new Date(), BUSINESS_TIME_ZONE);
-  const rawMonth = resolvedSearchParams?.month?.trim() || defaultMonth;
-  const selectedMonth = /^[1-9]\d{3}-(?:0[1-9]|1[0-2])$/.test(rawMonth) ? rawMonth : defaultMonth;
-  const [year, month] = selectedMonth.split("-").map(Number);
-  const previousMonth = new Date(Date.UTC(year, month - 2, 1)).toISOString().slice(0, 7);
-  const previous = getTimeZoneMonthBounds(previousMonth, BUSINESS_TIME_ZONE);
+  const period = getSalesReportPeriod(resolvedSearchParams ?? {});
+  const previous = period.previous;
   const [report, previousCount] = await Promise.all([
-    getMonthlySalesReport(selectedMonth),
+    getSalesReport(period),
     prisma.order.count({ where: { status: { not: "CANCELED" }, createdAt: { gte: previous.start, lt: previous.end } } }),
   ]);
   const orderChange = previousCount > 0 ? (report.ordersCount - previousCount) / previousCount : null;
 
   const maxDailyQuantity =
-    report.dailySales.reduce((max, item) => Math.max(max, item.quantity), 0) || 1;
+    report.salesSeries.reduce((max, item) => Math.max(max, item.quantity), 0) || 1;
   const maxBrandQuantity =
     report.topBrands.reduce((max, item) => Math.max(max, item.quantity), 0) || 1;
   const focusItem = report.topModels[0] ?? null;
@@ -85,28 +77,35 @@ export default async function ReportsPage({
           <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
             <div>
               <p className="text-[11px] font-semibold uppercase tracking-[0.26em] text-slate-500">
-                Monthly Performance
+                {period.yearly ? "Raport vjetor" : "Raport mujor"}
               </p>
               <h1 className="mt-2 text-3xl font-semibold tracking-tight text-slate-950 sm:text-4xl">
-                Shitjet per {report.monthLabel}
+                Shitjet për {report.periodLabel}
               </h1>
             </div>
 
             <div className={`flex flex-col gap-3 sm:flex-row sm:items-center ${isPrint ? "print:hidden" : ""}`}>
-              <form className="flex flex-wrap items-center gap-2">
+              <form action="/reports" className="flex flex-wrap items-center gap-2">
+                <nav aria-label="Periudha e raportit" className="flex h-11 items-center gap-1 rounded-2xl bg-slate-100 p-1 text-sm font-medium">
+                  <Link href={`/reports?month=${period.yearly ? `${period.key}-01` : period.month}`}
+                    aria-current={period.yearly ? undefined : "page"}
+                    className={`rounded-xl px-3 py-1.5 ${!period.yearly ? "bg-white text-slate-950 shadow-sm" : "text-slate-600"}`}>Muaji</Link>
+                  <Link href={`/reports?year=${period.yearly ? period.key : period.month.slice(0, 4)}`}
+                    aria-current={period.yearly ? "page" : undefined}
+                    className={`rounded-xl px-3 py-1.5 ${period.yearly ? "bg-white text-slate-950 shadow-sm" : "text-slate-600"}`}>Viti</Link>
+                </nav>
                 <label className="inline-flex h-11 items-center gap-3 rounded-2xl border border-slate-200 bg-white px-4 text-sm text-slate-700">
                   <svg viewBox="0 0 24 24" className="h-4 w-4 fill-none stroke-current stroke-[1.8]">
                     <path d="M8 4v4M16 4v4M4 10h16" />
                     <path d="M5 6h14v13H5z" />
                   </svg>
-                  <input
-                    key={selectedMonth}
-                    aria-label="Muaji i raportit"
-                    type="month"
-                    name="month"
-                    defaultValue={selectedMonth}
-                    className="bg-transparent outline-none"
-                  />
+                  {period.yearly ? (
+                    <input key={period.key} aria-label="Viti i raportit" type="number" name="year" required
+                      min={1000} max={9999} defaultValue={period.key} className="w-20 bg-transparent outline-none" />
+                  ) : (
+                    <input key={period.key} aria-label="Muaji i raportit" type="month" name="month" required
+                      defaultValue={period.key} className="bg-transparent outline-none" />
+                  )}
                 </label>
                 <button
                   type="submit"
@@ -115,7 +114,7 @@ export default async function ReportsPage({
                   Shfaq
                 </button>
                 <Link
-                  href={`/reports?month=${selectedMonth}&print=1`}
+                  href={`/reports?${period.query}&print=1`}
                   target="_blank"
                   className="inline-flex h-11 w-11 items-center justify-center rounded-2xl border border-slate-300 bg-white text-slate-700 transition hover:border-slate-400 hover:bg-slate-50"
                   title="Printo" aria-label="Printo"
@@ -127,7 +126,7 @@ export default async function ReportsPage({
                   </svg>
                 </Link>
                 <a
-                  href={`/reports/pdf?month=${selectedMonth}`}
+                  href={`/reports/pdf?${period.query}`}
                   className="inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-slate-950 text-white transition hover:bg-slate-800"
                   title="Shkarko PDF" aria-label="Shkarko PDF"
                 >
@@ -152,7 +151,7 @@ export default async function ReportsPage({
                 </p>
                 {orderChange !== null && (
                   <span className="pb-1 text-xs font-medium text-slate-700">
-                    {new Intl.NumberFormat("sq-AL", { style: "percent", signDisplay: "exceptZero", maximumFractionDigits: 1 }).format(orderChange)} ndaj muajit paraprak
+                    {new Intl.NumberFormat("sq-AL", { style: "percent", signDisplay: "exceptZero", maximumFractionDigits: 1 }).format(orderChange)} ndaj {period.yearly ? "vitit paraprak" : "muajit paraprak"}
                   </span>
                 )}
               </div>
@@ -161,7 +160,7 @@ export default async function ReportsPage({
 
           <div className="rounded-[22px] border border-slate-200 bg-white px-4 py-4 shadow-sm print:break-inside-avoid print:shadow-none">
             <div className="border-l-[3px] border-sky-300 pl-4">
-              <p className="text-sm text-slate-500">Total Items</p>
+              <p className="text-sm text-slate-500">Gjithsej copë të shitura</p>
               <div className="mt-3 flex items-end gap-3">
                 <p className="text-4xl font-semibold tracking-tight text-slate-950">
                   {report.totalPairs}
@@ -236,7 +235,7 @@ export default async function ReportsPage({
             <section className="rounded-[26px] border border-slate-200 bg-white p-5 shadow-[0_14px_40px_rgba(15,23,42,0.07)] print:break-inside-avoid print:shadow-none">
               <div className="flex items-center justify-between gap-4">
                 <h2 className="text-[24px] font-semibold tracking-tight text-slate-950">
-                  Ritmi ditor
+                  {period.yearly ? "Shitjet sipas muajve" : "Ritmi ditor"}
                 </h2>
                 <div className="flex items-center gap-4 text-sm text-slate-500">
                   <span className="inline-flex items-center gap-2">
@@ -246,25 +245,25 @@ export default async function ReportsPage({
                 </div>
               </div>
 
-              {report.dailySales.length === 0 ? (
+              {report.totalPairs === 0 ? (
                 <p className="mt-10 text-sm text-slate-500">Nuk ka te dhena.</p>
               ) : (
                 <div className="mt-8">
                   <div className="flex h-[210px] items-end gap-2 rounded-[22px] bg-slate-50 px-4 pb-4 pt-5">
-                    {report.dailySales.map((item) => (
-                      <div key={item.date} className="flex min-w-0 flex-1 flex-col items-center justify-end gap-2">
+                    {report.salesSeries.map((item) => (
+                      <div key={item.key} className="flex min-w-0 flex-1 flex-col items-center justify-end gap-2">
                         <div
                           className="w-full rounded-t-[10px] bg-indigo-950/90"
                           style={{
-                            height: `${Math.max(
+                            height: `${item.quantity ? Math.max(
                               12,
                               Math.round((item.quantity / maxDailyQuantity) * 180),
-                            )}px`,
+                            ) : 0}px`,
                           }}
-                          title={`${item.date}: ${item.quantity} cope`}
+                          title={`${item.key}: ${item.quantity} copë`}
                         />
                         <span className="text-[11px] font-medium tabular-nums text-slate-500">
-                          {item.date.slice(0, 2)}
+                          {item.label}
                         </span>
                       </div>
                     ))}
@@ -317,7 +316,7 @@ export default async function ReportsPage({
 
           <section className="rounded-[26px] border border-slate-200 bg-white p-5 shadow-[0_14px_40px_rgba(15,23,42,0.07)] print:break-inside-avoid print:shadow-none">
             <p className="text-xs font-semibold uppercase tracking-[0.24em] text-slate-500">
-              Focus Item
+              {period.yearly ? "Modeli më i shitur i vitit" : "Modeli më i shitur i muajit"}
             </p>
             {focusItem ? (
               <div className="mt-5">
@@ -341,7 +340,7 @@ export default async function ReportsPage({
                     {focusItem.brand} / {focusItem.name}
                   </p>
                   <p className="mt-2 text-sm text-slate-500">
-                    Top seller i ketij muaji - {focusItem.quantity} cope te shitura
+                    {focusItem.quantity} copë të shitura
                   </p>
                 </div>
               </div>

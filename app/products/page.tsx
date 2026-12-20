@@ -3,7 +3,7 @@ import { revalidatePath } from "next/cache";
 import type { Prisma } from "@/app/generated/prisma/client";
 import { ConfirmActionForm } from "@/app/components/confirm-action-form";
 import { hasRole, requireUser } from "@/lib/auth";
-import { LOW_STOCK_THRESHOLD, getStockTone } from "@/lib/inventory";
+import { LOW_STOCK_THRESHOLD } from "@/lib/inventory";
 import { prisma } from "@/lib/prisma";
 import { resolveWarehouseStock } from "@/lib/stock-levels";
 import { getActiveWarehouses, getDefaultWarehouse } from "@/lib/warehouses";
@@ -15,7 +15,6 @@ export const metadata = {
 };
 
 const PAGE_SIZE = 20;
-const MAX_VISIBLE_SIZES = 5;
 
 type ProductsPageProps = {
   searchParams?: Promise<{
@@ -113,44 +112,6 @@ function buildProductsCsvHref(
 
   const query = params.toString();
   return query ? `/products/export/csv?${query}` : "/products/export/csv";
-}
-
-function getColorSwatchClass(color: string) {
-  const normalized = color.trim().toLowerCase();
-
-  if (normalized.includes("zez") || normalized.includes("black")) {
-    return "bg-black";
-  }
-  if (normalized.includes("bardh") || normalized.includes("white")) {
-    return "border border-slate-300 bg-white";
-  }
-  if (normalized.includes("kuq") || normalized.includes("red")) {
-    return "bg-red-500";
-  }
-  if (normalized.includes("gjelb") || normalized.includes("green")) {
-    return "bg-emerald-600";
-  }
-  if (normalized.includes("blu") || normalized.includes("blue")) {
-    return "bg-blue-600";
-  }
-  if (normalized.includes("verdh") || normalized.includes("yellow")) {
-    return "bg-yellow-400";
-  }
-  if (normalized.includes("portokall") || normalized.includes("orange")) {
-    return "bg-orange-500";
-  }
-  if (normalized.includes("vjollc") || normalized.includes("purple")) {
-    return "bg-violet-600";
-  }
-  if (normalized.includes("pink") || normalized.includes("roz")) {
-    return "bg-pink-500";
-  }
-
-  return "bg-slate-300";
-}
-
-function getVisibleSizes(sizes: string[]) {
-  return sizes.slice(0, MAX_VISIBLE_SIZES);
 }
 
 async function deleteProduct(formData: FormData) {
@@ -612,19 +573,10 @@ export default async function ProductsPage({
             <>
               <div className="grid gap-4 p-4 sm:p-5 lg:hidden">
                 {products.map((product) => {
+                  const modelPrices = [...new Set(product.variants.filter(({ active }) => active).map(({ price }) => Number(price)))].sort((a, b) => a - b);
                   const visibleStockVariants = product.variants.filter(
                     (variant) => variant.active && getVariantStock(variant) > 0,
                   );
-                  const sizes = [
-                    ...new Set(
-                      visibleStockVariants.map((variant) => variant.size),
-                    ),
-                  ];
-                  const colors = [
-                    ...new Set(
-                      visibleStockVariants.map((variant) => variant.color),
-                    ),
-                  ];
                   const totalStock = visibleStockVariants.reduce(
                     (sum, variant) => sum + getVariantStock(variant),
                     0,
@@ -645,13 +597,14 @@ export default async function ProductsPage({
                       key={product.id}
                       className="rounded-[26px] border border-slate-200 bg-white p-4 shadow-sm"
                     >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex min-w-0 items-start gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="flex min-w-0 items-center gap-3">
                           <div className="h-14 w-14 shrink-0 overflow-hidden rounded-2xl border border-slate-200 bg-slate-100">
                             <ProductStockQuickViewClient
                               productId={product.id}
                               productName={product.name}
                               productBrand={product.brand}
+                              modelPrices={modelPrices}
                               imagePath={previewVariant?.imagePath ?? null}
                               variants={visibleStockVariants.map((variant) => ({
                                 id: variant.id,
@@ -671,28 +624,22 @@ export default async function ProductsPage({
                             <h2 className="text-base font-semibold text-slate-950">
                               {product.name}
                             </h2>
-                            <p className="mt-1 text-sm text-slate-600">
-                              {product.brand}
-                            </p>
                           </div>
                         </div>
-                        <span className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold uppercase tracking-[0.14em] text-slate-600">
-                          {visibleStockVariants.length} var
-                        </span>
                       </div>
 
                       <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
                         <div className="rounded-2xl bg-slate-50 px-3 py-3">
                           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">
-                            Stoku
+                            Sasia
                           </p>
-                          <p className="mt-1 text-lg font-semibold text-emerald-700">
+                          <p className="mt-1 text-lg font-semibold tabular-nums text-slate-950">
                             {totalStock}
                           </p>
                         </div>
                         <div className="rounded-2xl bg-slate-50 px-3 py-3">
                           <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">
-                            Cmimi
+                            Çmimi
                           </p>
                           <p className="mt-1 text-sm font-semibold text-slate-900">
                             {minPrice === null
@@ -704,30 +651,12 @@ export default async function ProductsPage({
                         </div>
                       </div>
 
-                      <div className="mt-4 space-y-3 text-sm text-slate-600">
-                        <div>
-                          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">
-                            Numrat
-                          </p>
-                          <p className="mt-1">
-                            {sizes.length > 0 ? sizes.join(", ") : "-"}
-                          </p>
-                        </div>
-                        <div>
-                          <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">
-                            Ngjyrat
-                          </p>
-                          <p className="mt-1">
-                            {colors.length > 0 ? colors.join(", ") : "-"}
-                          </p>
-                        </div>
-                      </div>
-
                       <div className="mt-4 grid grid-cols-3 gap-2">
                         <ProductStockQuickViewClient
                           productId={product.id}
                           productName={product.name}
                           productBrand={product.brand}
+                          modelPrices={modelPrices}
                           imagePath={previewVariant?.imagePath ?? null}
                           variants={visibleStockVariants.map((variant) => ({
                             id: variant.id,
@@ -797,13 +726,10 @@ export default async function ProductsPage({
                   <thead className="bg-slate-50/90 text-left">
                     <tr className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
                       <th className="px-5 py-4">Modeli</th>
-                      <th className="px-5 py-4">Brendi</th>
-                      <th className="px-5 py-4">Numrat</th>
-                      <th className="px-5 py-4">Ngjyrat</th>
-                      <th className="px-5 py-4 text-center">Variante</th>
-                      <th className="px-5 py-4 text-center">Stoku</th>
-                      <th className="px-5 py-4 text-right">Cmimi</th>
-                      <th className="px-5 py-4 text-right">Veprime</th>
+                      <th className="w-36 px-5 py-4">Brandi</th>
+                      <th className="w-28 px-5 py-4 text-right">Sasia</th>
+                      <th className="w-52 px-5 py-4 text-right">Çmimi</th>
+                      <th className="w-64 px-5 py-4 text-right">Veprime</th>
                     </tr>
                   </thead>
                   <tbody
@@ -811,20 +737,10 @@ export default async function ProductsPage({
                     className="divide-y divide-slate-100 bg-white"
                   >
                     {products.map((product) => {
+                      const modelPrices = [...new Set(product.variants.filter(({ active }) => active).map(({ price }) => Number(price)))].sort((a, b) => a - b);
                       const visibleStockVariants = product.variants.filter(
                         (variant) => variant.active && getVariantStock(variant) > 0,
                       );
-                      const sizes = [
-                        ...new Set(
-                          visibleStockVariants.map((variant) => variant.size),
-                        ),
-                      ];
-                      const visibleSizes = getVisibleSizes(sizes);
-                      const colors = [
-                        ...new Set(
-                          visibleStockVariants.map((variant) => variant.color),
-                        ),
-                      ];
                       const previewVariant =
                         visibleStockVariants.find((variant) => variant.imagePath) ??
                         visibleStockVariants[0];
@@ -841,7 +757,7 @@ export default async function ProductsPage({
                         prices.length > 0 ? Math.max(...prices) : null;
 
                       return (
-                        <tr key={product.id} className="align-top transition hover:bg-slate-50/70">
+                        <tr key={product.id} className="align-middle transition hover:bg-slate-50/70">
                           <td className="px-5 py-4">
                             <div className="flex items-center gap-3">
                               <div className="relative h-12 w-12 overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
@@ -849,6 +765,7 @@ export default async function ProductsPage({
                                   productId={product.id}
                                   productName={product.name}
                                   productBrand={product.brand}
+                                  modelPrices={modelPrices}
                                   imagePath={previewVariant?.imagePath ?? null}
                                   variants={visibleStockVariants.map((variant) => ({
                                     id: variant.id,
@@ -871,65 +788,9 @@ export default async function ProductsPage({
                               </div>
                             </div>
                           </td>
-                          <td className="px-5 py-4 text-slate-600">
-                            {product.brand}
-                          </td>
-                          <td className="w-[220px] px-5 py-4 text-slate-600">
-                            <div className="flex flex-wrap gap-1.5 overflow-hidden">
-                              {sizes.length > 0 ? (
-                                visibleSizes.map((size) => (
-                                  <span
-                                    key={size}
-                                    className="inline-flex min-w-7 items-center justify-center rounded-md bg-slate-100 px-1.5 py-1 text-xs font-semibold text-slate-600"
-                                  >
-                                    {size}
-                                  </span>
-                                ))
-                              ) : (
-                                <span>-</span>
-                              )}
-                              {sizes.length > MAX_VISIBLE_SIZES ? (
-                                <span className="inline-flex min-w-7 items-center justify-center rounded-md border border-slate-200 bg-white px-1.5 py-1 text-xs font-semibold text-slate-500">
-                                  +{sizes.length - MAX_VISIBLE_SIZES}
-                                </span>
-                              ) : null}
-                            </div>
-                          </td>
-                          <td className="px-5 py-4 text-slate-600">
-                            <div className="flex items-center gap-2">
-                              {colors.length > 0 ? (
-                                colors.slice(0, 4).map((color) => (
-                                  <span
-                                    key={color}
-                                    title={color}
-                                    className={`inline-flex h-4 w-4 rounded-full ${getColorSwatchClass(
-                                      color,
-                                    )}`}
-                                  />
-                                ))
-                              ) : (
-                                <span>-</span>
-                              )}
-                              {colors.length > 4 ? (
-                                <span className="text-xs text-slate-400">
-                                  +{colors.length - 4}
-                                </span>
-                              ) : null}
-                            </div>
-                          </td>
-                          <td className="px-5 py-4 text-center">
-                            <span className="inline-flex min-w-12 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-semibold text-slate-800">
-                              {visibleStockVariants.length}
-                            </span>
-                          </td>
-                          <td className="px-5 py-4 text-center">
-                            <span
-                              className={`inline-flex items-center justify-center rounded-full px-2.5 py-1 text-xs font-semibold ${
-                                getStockTone(totalStock).badgeClassName
-                              }`}
-                            >
-                              {getStockTone(totalStock).label.toUpperCase()}
-                            </span>
+                          <td className="break-words px-5 py-4 text-slate-600">{product.brand}</td>
+                          <td className="px-5 py-4 text-right font-semibold tabular-nums text-slate-950">
+                            {totalStock}
                           </td>
                           <td className="px-5 py-4 text-right font-semibold tabular-nums text-slate-900">
                             {minPrice === null
@@ -944,6 +805,7 @@ export default async function ProductsPage({
                                 productId={product.id}
                                 productName={product.name}
                                 productBrand={product.brand}
+                                modelPrices={modelPrices}
                                 imagePath={previewVariant?.imagePath ?? null}
                                 variants={visibleStockVariants.map((variant) => ({
                                   id: variant.id,

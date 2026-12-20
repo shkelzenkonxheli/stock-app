@@ -8,7 +8,7 @@ import {
   saveProductImage,
 } from "@/lib/product-images";
 import { prisma } from "@/lib/prisma";
-import { getDefaultWarehouse } from "@/lib/warehouses";
+import { getActiveWarehouses } from "@/lib/warehouses";
 import {
   buildBarcodeFromVariantId,
   buildVariantSku,
@@ -27,6 +27,7 @@ type NewProductVariantPageProps = {
   }>;
   searchParams?: Promise<{
     error?: string;
+    warehouse?: string;
   }>;
 };
 
@@ -36,11 +37,16 @@ async function createVariants(_previous: string | null, formData: FormData): Pro
   await requireRole(["SUPER_ADMIN"]);
 
   const productId = Number(formData.get("productId"));
+  const warehouseId = Number(formData.get("warehouseId"));
   const rowsRaw = formData.get("rows")?.toString();
   const file = formData.get("image");
 
   if (!productId || !rowsRaw) {
     return "Kontrollo te dhenat e variantit.";
+  }
+  if (!Number.isSafeInteger(warehouseId) || warehouseId <= 0 ||
+      !await prisma.warehouse.findFirst({ where: { id: warehouseId, active: true }, select: { id: true } })) {
+    return "Zgjidh një depo aktive për stokun fillestar.";
   }
 
   let parsedRows: unknown;
@@ -189,12 +195,6 @@ async function createVariants(_previous: string | null, formData: FormData): Pro
   }
 
   if (normalizedRows.length > 0) {
-    const defaultWarehouse = await getDefaultWarehouse();
-
-    if (!defaultWarehouse) {
-      return "Nuk u gjet depoja default. Vendose fillimisht Depo 1 si default.";
-    }
-
     await prisma.$transaction(async (tx) => {
       for (const row of normalizedRows) {
         const baseSku =
@@ -236,7 +236,7 @@ async function createVariants(_previous: string | null, formData: FormData): Pro
           await tx.stockLevel.create({
             data: {
               variantId: createdVariant.id,
-              warehouseId: defaultWarehouse.id,
+              warehouseId,
               quantity: row.stock,
             },
           });
@@ -244,7 +244,7 @@ async function createVariants(_previous: string | null, formData: FormData): Pro
           await tx.stockMovement.create({
             data: {
               variantId: createdVariant.id,
-              warehouseId: defaultWarehouse.id,
+              warehouseId,
               quantity: row.stock,
               reason: "INCOMING_STOCK",
             },
@@ -283,8 +283,11 @@ export default async function NewProductVariantPage({
     notFound();
   }
 
-  const resolvedSearchParams = searchParams ? await searchParams : undefined;
+  const [resolvedSearchParams, warehouses] = await Promise.all([searchParams, getActiveWarehouses()]);
   const errorMessage = resolvedSearchParams?.error?.trim() || null;
+  const requestedWarehouse = Number(resolvedSearchParams?.warehouse);
+  const initialWarehouseId = warehouses.find(({ id }) => id === requestedWarehouse)?.id ??
+    warehouses.find(({ isDefault }) => isDefault)?.id ?? warehouses[0]?.id;
 
   return (
     <main className="min-h-screen bg-[radial-gradient(circle_at_top_left,#fef3c7_0%,transparent_18%),radial-gradient(circle_at_top_right,#dbeafe_0%,transparent_22%),linear-gradient(180deg,#f8fafc_0%,#eef2f7_100%)] px-4 py-6 sm:px-6 lg:px-8">
@@ -328,6 +331,8 @@ export default async function NewProductVariantPage({
           productId={product.id}
           productName={product.name}
           productBrand={product.brand}
+          warehouses={warehouses.map(({ id, name }) => ({ id, name }))}
+          initialWarehouseId={initialWarehouseId}
           action={createVariants}
         />
       </div>

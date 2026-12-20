@@ -3,22 +3,16 @@ import { createElement, type ReactElement } from "react";
 import type { DocumentProps } from "@react-pdf/renderer";
 import { renderToBuffer } from "@react-pdf/renderer";
 import { requireRole } from "@/lib/auth";
-import {
-  BUSINESS_TIME_ZONE,
-  getMonthStringInTimeZone,
-  getMonthlySalesReport,
-} from "@/lib/reports/monthly-sales-report";
+import { getSalesReport, getSalesReportPeriod } from "@/lib/reports/monthly-sales-report";
 import { ReportPdfDocument } from "../report-pdf-document";
 
 export async function GET(request: Request) {
   await requireRole(["SUPER_ADMIN"]);
 
   const { searchParams } = new URL(request.url);
-  const defaultMonth = getMonthStringInTimeZone(new Date(), BUSINESS_TIME_ZONE);
-  const rawMonth = searchParams.get("month")?.trim() || defaultMonth;
-  const selectedMonth = /^[1-9]\d{3}-(?:0[1-9]|1[0-2])$/.test(rawMonth) ? rawMonth : defaultMonth;
+  const period = getSalesReportPeriod({ month: searchParams.get("month"), year: searchParams.get("year") });
 
-  const report = await getMonthlySalesReport(selectedMonth);
+  const report = await getSalesReport(period);
   const document = createElement(ReportPdfDocument, { report }) as ReactElement<
     DocumentProps
   >;
@@ -28,7 +22,7 @@ export async function GET(request: Request) {
   return new NextResponse(pdfBytes, {
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `attachment; filename="shkelshoes-report-${selectedMonth}.pdf"`,
+      "Content-Disposition": `attachment; filename="shkelshoes-report-${period.key}.pdf"`,
       "Cache-Control": "no-store",
     },
   });

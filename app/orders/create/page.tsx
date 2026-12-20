@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { QuickOrdersEntry } from "../quick/quick-orders-entry";
 import { hasRole, requireUser } from "@/lib/auth";
 
 export const metadata = {
@@ -61,30 +62,7 @@ export default async function OrderCreateChoicePage() {
             </span>
           </Link>
 
-          <Link
-            href="/orders/quick"
-            className="group rounded-[30px] border border-slate-200 bg-white p-6 shadow-[0_18px_45px_rgba(15,23,42,0.06)] transition hover:-translate-y-0.5 hover:border-fuchsia-200 hover:shadow-[0_24px_60px_rgba(15,23,42,0.08)]"
-          >
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-fuchsia-50 text-fuchsia-700">
-              <svg
-                viewBox="0 0 24 24"
-                className="h-6 w-6 fill-none stroke-current stroke-[1.8]"
-              >
-                <path d="M7 7h10M7 12h7M7 17h10" />
-                <path d="M17 5h2v4M15 7h4" />
-              </svg>
-            </div>
-            <h2 className="mt-6 text-2xl font-semibold tracking-tight text-slate-950">
-              Porosi te shpejta
-            </h2>
-            <p className="mt-3 text-sm leading-6 text-slate-600">
-              Perdore per regjistrim te shpejte kur ke volum me te madh shitjesh
-              dhe do te shtosh variante ne seri.
-            </p>
-            <span className="mt-6 inline-flex rounded-full bg-fuchsia-50 px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em] text-fuchsia-700">
-              Me e shpejte
-            </span>
-          </Link>
+          <QuickOrdersEntry modal triggerClassName="rounded-[30px] border border-slate-200 bg-white p-6 text-left text-2xl font-semibold tracking-tight text-slate-950 shadow-[0_18px_45px_rgba(15,23,42,0.06)] transition hover:border-slate-400 hover:bg-slate-50" />
         </section>
       </div>
     </main>

@@ -22,17 +22,25 @@ export async function GET(request: Request, context: RouteContext) {
   const { searchParams } = new URL(request.url);
   const warehouseIdParam = searchParams.get("warehouseId");
   const warehouseId = warehouseIdParam ? Number(warehouseIdParam) : null;
+  const transferableOnly = searchParams.get("transferableOnly") === "1";
   const defaultWarehouse = await getDefaultWarehouse();
   const defaultWarehouseId = defaultWarehouse?.id ?? null;
 
   if (Number.isNaN(productId) || productId <= 0) {
     return NextResponse.json({ error: "Invalid product id" }, { status: 400 });
   }
+  if (transferableOnly && (!warehouseId || !Number.isSafeInteger(warehouseId) || warehouseId < 1)) {
+    return NextResponse.json({ error: "Invalid source warehouse" }, { status: 400 });
+  }
 
   const variants = await prisma.variant.findMany({
     where: {
       productId,
       ...(searchParams.get("activeOnly") === "1" ? { active: true } : {}),
+      ...(transferableOnly && warehouseId ? {
+        active: true,
+        stockLevels: { some: { warehouseId, quantity: { gt: 0 }, warehouse: { active: true } } },
+      } : {}),
     },
     select: {
       id: true,

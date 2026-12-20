@@ -19,6 +19,8 @@ type VariantRowsFormProps = {
   productId: number;
   productName: string;
   productBrand: string;
+  warehouses: { id: number; name: string }[];
+  initialWarehouseId?: number;
   action: (previous: string | null, formData: FormData) => Promise<string | null>;
 };
 
@@ -92,6 +94,8 @@ export function VariantRowsForm({
   productId,
   productName,
   productBrand,
+  warehouses,
+  initialWarehouseId,
   action,
 }: VariantRowsFormProps) {
   const [saveError, saveRows, pending] = useActionState(action, null);
@@ -173,6 +177,14 @@ export function VariantRowsForm({
       {saveError && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{saveError}</p>}
       <input type="hidden" name="productId" value={productId} />
       <input type="hidden" name="rows" value={serializedRows} />
+      <label className="grid max-w-xs gap-2 text-sm font-medium text-slate-800">
+        Depoja e stokut fillestar
+        <select name="warehouseId" required defaultValue={initialWarehouseId ?? ""} disabled={pending || !warehouses.length}
+          className="rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-base text-slate-950">
+          <option value="" disabled>Zgjidh depon</option>
+          {warehouses.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+        </select>
+      </label>
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6 xl:grid-cols-[320px_minmax(0,1fr)]">
         <aside className="space-y-5">
@@ -370,7 +382,7 @@ export function VariantRowsForm({
                   Anulo
                 </Link>
                 <button
-                  type="submit" disabled={pending}
+                  type="submit" disabled={pending || !warehouses.length}
                   className="inline-flex items-center justify-center gap-2 rounded-2xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white shadow-[0_10px_25px_rgba(15,23,42,0.18)] transition hover:bg-slate-800"
                 >
                   <svg

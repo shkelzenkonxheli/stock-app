@@ -5,7 +5,7 @@ import {
   Text,
   View,
 } from "@react-pdf/renderer";
-import type { MonthlySalesReport } from "@/lib/reports/monthly-sales-report";
+import type { SalesReport } from "@/lib/reports/monthly-sales-report";
 
 const styles = StyleSheet.create({
   page: {
@@ -113,13 +113,13 @@ const styles = StyleSheet.create({
   },
 });
 
-export function ReportPdfDocument({ report }: { report: MonthlySalesReport }) {
+export function ReportPdfDocument({ report }: { report: SalesReport }) {
   return (
     <Document>
       <Page size="A4" style={styles.page}>
         <View style={styles.header}>
-          <Text style={styles.eyebrow}>ShkelShoes • Raport mujor</Text>
-          <Text style={styles.title}>Shitjet per {report.monthLabel}</Text>
+          <Text style={styles.eyebrow}>ShkelShoes • {report.yearly ? "Raport vjetor" : "Raport mujor"}</Text>
+          <Text style={styles.title}>Shitjet per {report.periodLabel}</Text>
           <Text style={styles.subtitle}>
             Gjeneruar nga sistemi i menaxhimit te stokut
           </Text>
@@ -129,7 +129,7 @@ export function ReportPdfDocument({ report }: { report: MonthlySalesReport }) {
           <View style={styles.statCard}>
             <Text style={styles.statLabel}>Porosi</Text>
             <Text style={styles.statValue}>{report.ordersCount}</Text>
-            <Text style={styles.statMeta}>Gjithe porosite e muajit</Text>
+            <Text style={styles.statMeta}>Gjithe porosite e periudhes</Text>
           </View>
           <View style={styles.statCard}>
             <Text style={styles.statLabel}>Copa</Text>
@@ -139,7 +139,7 @@ export function ReportPdfDocument({ report }: { report: MonthlySalesReport }) {
           <View style={styles.statCard}>
             <Text style={styles.statLabel}>Modele aktive</Text>
             <Text style={styles.statValue}>{report.topModels.length}</Text>
-            <Text style={styles.statMeta}>Modele me shitje ne kete muaj</Text>
+            <Text style={styles.statMeta}>Modele me shitje ne kete periudhe</Text>
           </View>
           <View style={styles.statCard}>
             <Text style={styles.statLabel}>Burimi kryesor</Text>
@@ -197,14 +197,14 @@ export function ReportPdfDocument({ report }: { report: MonthlySalesReport }) {
           </View>
 
           <View style={styles.smallSection}>
-            <Text style={styles.sectionHeader}>Ritmi ditor</Text>
-            {report.dailySales.length === 0 ? (
+            <Text style={styles.sectionHeader}>{report.yearly ? "Shitjet sipas muajve" : "Ritmi ditor"}</Text>
+            {report.totalPairs === 0 ? (
               <Text style={styles.empty}>Nuk ka te dhena.</Text>
             ) : (
               <>
-                {report.dailySales.map((item) => (
-                  <View key={item.date} style={styles.row}>
-                    <Text style={styles.cell}>{item.date}</Text>
+                {report.salesSeries.map((item) => (
+                  <View key={item.key} style={styles.row}>
+                    <Text style={styles.cell}>{report.yearly ? item.label : item.key}</Text>
                     <Text style={styles.cellRight}>{item.quantity}</Text>
                   </View>
                 ))}

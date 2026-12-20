@@ -31,12 +31,15 @@ type OrderVariant = {
   price: number;
 };
 
-type QuickOrdersFormProps = {
+export type QuickOrdersFormProps = {
   submissionId: string;
   action: (previous: string | null, formData: FormData) => Promise<string | null>;
   products: ProductOption[];
   warehouses: WarehouseOption[];
   defaultWarehouseId: number | null;
+  onCancel?: () => void;
+  onSaved?: () => void;
+  onPendingChange?: (pending: boolean) => void;
 };
 
 type OrderSource = "INSTAGRAM" | "STORE" | "WHOLESALE";
@@ -69,10 +72,16 @@ export function QuickOrdersForm({
   products,
   warehouses,
   defaultWarehouseId,
+  onCancel,
+  onSaved,
+  onPendingChange,
 }: QuickOrdersFormProps) {
   const [refreshMessage, setRefreshMessage] = useState("");
   const [refreshing, setRefreshing] = useState(false);
-  const [saveError, submitOrders, pending] = useActionState(action, null);
+  const [result, submitOrders, pending] = useActionState(action, null);
+  const saveError = result === "saved" ? null : result;
+  useEffect(() => { onPendingChange?.(pending); }, [onPendingChange, pending]);
+  useEffect(() => { if (result === "saved") onSaved?.(); }, [onSaved, result]);
   const [source, setSource] = useState<OrderSource>("INSTAGRAM");
   const [warehouseId, setWarehouseId] = useState(
     defaultWarehouseId ? String(defaultWarehouseId) : "",
@@ -431,7 +440,7 @@ export function QuickOrdersForm({
   };
 
   return (
-    <form action={submitOrders} onSubmit={() => setRefreshMessage("")} className="mt-8 space-y-5">
+    <form action={submitOrders} onSubmit={() => setRefreshMessage("")} className={onCancel ? "space-y-4 bg-slate-50 p-4 sm:p-6" : "mt-6 space-y-4"}>
       {saveError && <div className="space-y-2 rounded-xl bg-rose-50 p-3 text-sm text-rose-800">
           <p role="alert">{saveError}</p>
           {rows.some(({ productId }) => Boolean(productId)) && (
@@ -446,12 +455,11 @@ export function QuickOrdersForm({
       <input type="hidden" name="warehouseId" value={warehouseId} />
       <input type="hidden" name="rows" value={serializedRows} />
 
-      <div className="rounded-[28px] bg-white p-5">
-        <p className="text-xs font-semibold uppercase tracking-[0.16em] text-slate-500">
-          Burimi i porosise
-        </p>
-
-        <div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-3">
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
+        <div className="grid gap-4 md:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
+        <fieldset className="min-w-0">
+        <legend className="mb-2 text-sm font-semibold text-slate-800">Burimi i porosisë</legend>
+        <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1">
           {sourceOptions.map((option) => {
             const active = source === option.value;
 
@@ -459,11 +467,12 @@ export function QuickOrdersForm({
               <button
                 key={option.value}
                 type="button"
+                aria-pressed={active}
                 onClick={() => setSource(option.value)}
-                className={`rounded-2xl border px-4 py-3 text-sm font-semibold uppercase tracking-[0.08em] transition ${
+                className={`min-h-10 rounded-lg px-1 text-xs font-semibold transition sm:px-3 sm:text-sm ${
                   active
-                    ? "border-emerald-200 bg-emerald-300/55 text-slate-950"
-                    : "border-slate-200 bg-slate-100 text-slate-800 hover:bg-slate-50"
+                    ? "bg-white text-slate-950 shadow-sm"
+                    : "text-slate-600 hover:text-slate-950"
                 }`}
               >
                 {option.label}
@@ -471,12 +480,13 @@ export function QuickOrdersForm({
             );
           })}
         </div>
-
-        <div className="mt-4 w-full sm:max-w-[280px]">
+        </fieldset>
+        <label className="grid content-start gap-2 text-sm font-semibold text-slate-800">
+          Depoja
           <select
             value={warehouseId}
             onChange={(event) => handleWarehouseChange(event.target.value)}
-            className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm font-semibold text-slate-900 outline-none transition focus:border-emerald-400 focus:bg-white focus:ring-4 focus:ring-emerald-100"
+            className="min-h-12 w-full rounded-xl border border-slate-200 bg-white px-3 text-base font-medium text-slate-900 focus:border-slate-500 focus:outline-none"
           >
             <option value="">Zgjidh depon</option>
             {warehouses.map((warehouse) => (
@@ -485,9 +495,12 @@ export function QuickOrdersForm({
               </option>
             ))}
           </select>
+        </label>
         </div>
 
-        <div className="mt-4 grid grid-cols-1 gap-3 lg:grid-cols-3">
+        <div className="mt-4 grid gap-3 border-t border-slate-100 pt-4 sm:grid-cols-2">
+          <label className="grid gap-2 text-sm font-semibold text-slate-800">
+          Brandi
           <select
             value={selectedBrand}
             onChange={(event) => {
@@ -510,6 +523,7 @@ export function QuickOrdersForm({
               </option>
             ))}
           </select>
+          </label>
 
           <ProductModelPicker
             products={filteredProducts}
@@ -721,19 +735,25 @@ export function QuickOrdersForm({
         </div>
       </div>
 
-      <div className="flex flex-col justify-end gap-3 sm:flex-row">
-        <Link
+      <div className={`flex flex-wrap items-center justify-between gap-3 ${onCancel ? "sticky bottom-0 z-10 -mx-4 -mb-4 border-t border-slate-200 bg-white p-4 sm:-mx-6 sm:-mb-6 sm:px-6" : ""}`}>
+        <span className="text-sm font-medium tabular-nums text-slate-600">{rows.length} {rows.length === 1 ? "rresht" : "rreshta"}</span>
+        <div className="flex flex-wrap gap-2">
+        {onCancel ? (
+          <button type="button" onClick={onCancel} disabled={pending}
+            className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">Anulo</button>
+        ) : <Link
           href="/orders"
           className="inline-flex items-center justify-center rounded-2xl border border-slate-200 bg-slate-100 px-6 py-3 text-sm font-semibold uppercase tracking-[0.08em] text-slate-600 transition hover:bg-slate-200"
         >
           Anulo
-        </Link>
+        </Link>}
         <button
-          type="submit" disabled={pending || refreshing}
-          className="inline-flex items-center justify-center rounded-2xl bg-emerald-600 px-6 py-3 text-sm font-semibold uppercase tracking-[0.08em] text-white shadow-[0_10px_25px_rgba(5,150,105,0.24)] transition hover:bg-emerald-500"
+          type="submit" disabled={pending || refreshing || !rows.length}
+          className="rounded-xl bg-slate-950 px-4 py-2.5 text-sm font-semibold text-white enabled:hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45"
         >
-          Ruaj
+          {pending ? "Po ruhet…" : "Ruaj porosinë"}
         </button>
+        </div>
       </div>
 
       {lightboxImage ? (

@@ -11,6 +11,7 @@ type ProductOption = {
   name: string;
   brand: string;
   imagePath: string | null;
+  sourceWarehouseIds: number[];
 };
 
 type WarehouseOption = {
@@ -81,6 +82,7 @@ export function TransferStockForm({
       try {
         const params = new URLSearchParams({
           warehouseId: fromWarehouseId,
+          transferableOnly: "1",
         });
 
         const response = await fetch(
@@ -140,20 +142,24 @@ export function TransferStockForm({
     [quantities],
   );
 
+  const sourceProducts = useMemo(
+    () => products.filter((product) => product.sourceWarehouseIds.includes(Number(fromWarehouseId))),
+    [products, fromWarehouseId],
+  );
   const brands = useMemo(
     () =>
-      [...new Set(products.map((product) => product.brand))].sort((a, b) =>
+      [...new Set(sourceProducts.map((product) => product.brand))].sort((a, b) =>
         a.localeCompare(b, "sq", { sensitivity: "base" }),
       ),
-    [products],
+    [sourceProducts],
   );
 
   const filteredProducts = useMemo(
     () =>
       selectedBrand
-        ? products.filter((product) => product.brand === selectedBrand)
-        : products,
-    [products, selectedBrand],
+        ? sourceProducts.filter((product) => product.brand === selectedBrand)
+        : sourceProducts,
+    [sourceProducts, selectedBrand],
   );
 
   const selectedProduct = useMemo(
@@ -332,18 +338,18 @@ export function TransferStockForm({
                 <button
                   type="button"
                   onClick={() => {
-                    if (selectedBrand && fromWarehouseId) {
+                    if (filteredProducts.length) {
                       setModelPickerOpen(true);
                     }
                   }}
-                  disabled={!selectedBrand || !fromWarehouseId}
+                  disabled={!filteredProducts.length}
                   className="inline-flex w-full items-center justify-between rounded-xl bg-white px-4 py-3 text-left text-sm font-medium text-slate-900 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
                 >
                   <span>
                     {!fromWarehouseId
                       ? "Zgjidh depon"
-                      : !selectedBrand
-                        ? "Zgjidh brandin"
+                      : !filteredProducts.length
+                        ? "Nuk ka produkte me stok në këtë depo"
                         : "Zgjidh modelin"}
                   </span>
                   <span className="text-slate-400">+</span>

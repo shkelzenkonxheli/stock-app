@@ -101,6 +101,8 @@ export function StoreForm({ products, warehouses, initial }: Props) {
   const [uploading, setUploading] = useState(false);
   const [uploadMessage, setUploadMessage] = useState("");
   const [preview, setPreview] = useState<string>();
+  const previewBanner = banners.find(({ url }) => url === preview);
+  const previewUsesMobileFrame = Boolean(previewBanner?.mobileUrl || banners.some(({ published, mobileUrl }) => published && mobileUrl));
   const [query, setQuery] = useState("");
   const [brandFilter, setBrandFilter] = useState("");
   const [depotFilter, setDepotFilter] = useState("");
@@ -168,7 +170,7 @@ export function StoreForm({ products, warehouses, initial }: Props) {
         setBanners((previous) => desktopUrl
           ? previous.map((item) => item.url === desktopUrl ? { ...item, mobileUrl: url } : item)
           : [...previous, { url, published: false }]);
-        setPreview(url);
+        setPreview(desktopUrl ?? url);
       } else setUploadMessage(response.error ?? "Ngarkimi dështoi.");
     } catch { setUploadMessage("Ngarkimi dështoi."); }
     finally { setUploading(false); }
@@ -182,25 +184,55 @@ export function StoreForm({ products, warehouses, initial }: Props) {
           isPublished(product.id, key) && inStockPriceCents !== null ? Math.min(lowest ?? inStockPriceCents, inStockPriceCents) : lowest, null),
       }));
 
-  const dirty = JSON.stringify([name, phone, warehouse, colorSelections, featured, banners, offerSettings, collections]) !==
-    JSON.stringify([initial.name, initial.phone, String(initial.warehouseId ?? ""), initial.colors, initial.featured, initial.banners, initial.offerSettings, initial.collections]);
+  const countAddedColors = (current: Props["initial"]["colors"], previous: Props["initial"]["colors"]) =>
+    Object.entries(current).reduce((count, [id, colors]) => {
+      const saved = new Set(previous[id] ?? []);
+      return count + new Set(colors.filter((color) => !saved.has(color))).size;
+    }, 0);
+  const colorsAdded = countAddedColors(colorSelections, initial.colors);
+  const colorsRemoved = countAddedColors(initial.colors, colorSelections);
+  const originalBanners = new Map(initial.banners.map((banner) => [banner.url, banner]));
+  const currentBanners = new Map(banners.map((banner) => [banner.url, banner]));
+  const sharedPositions = new Map(initial.banners.filter(({ url }) => currentBanners.has(url)).map(({ url }, index) => [url, index]));
+  let sharedPosition = 0;
+  const changedBanners = banners.filter((banner) => {
+    const original = originalBanners.get(banner.url);
+    if (!original) return true;
+    const reordered = sharedPositions.get(banner.url) !== sharedPosition++;
+    return reordered || original.published !== banner.published || original.mobileUrl !== banner.mobileUrl || original.href !== banner.href;
+  }).length + initial.banners.filter(({ url }) => !currentBanners.has(url)).length;
+  const collectionsChanged = JSON.stringify(collections) !== JSON.stringify(initial.collections);
+  const offersChanged = JSON.stringify(offerSettings) !== JSON.stringify(initial.offerSettings);
+  const settingsChanged = name !== initial.name || phone !== initial.phone || warehouse !== String(initial.warehouseId ?? "");
+  const changes = [
+    colorsAdded ? (colorsAdded === 1 ? "1 ngjyrë publikohet" : `${colorsAdded} ngjyra publikohen`) : "",
+    colorsRemoved ? (colorsRemoved === 1 ? "1 ngjyrë hiqet nga webi" : `${colorsRemoved} ngjyra hiqen nga webi`) : "",
+    changedBanners ? (changedBanners === 1 ? "1 banner ndryshon" : `${changedBanners} bannerë ndryshojnë`) : "",
+    collectionsChanged || JSON.stringify(featured) !== JSON.stringify(initial.featured) ? "Ballina ndryshon" : "",
+    offersChanged ? "Ofertat ndryshojnë" : "",
+    settingsChanged ? "Cilësimet ndryshojnë" : "",
+  ].filter(Boolean);
+  const dirty = changes.length > 0;
 
   return <form action={save} className="space-y-5 text-neutral-950">
     {Object.entries({ name, phone, warehouseId: warehouse, published: JSON.stringify(published), colorSelections: JSON.stringify(colorSelections),
-      colorChanges: JSON.stringify(colorSelections) === JSON.stringify(initial.colors) ? "0" : "1",
+      colorChanges: colorsAdded || colorsRemoved ? "1" : "0",
       featured: JSON.stringify(featured), banners: JSON.stringify(banners),
-      homeCollections: JSON.stringify(collections), collectionsChanged: JSON.stringify(collections) === JSON.stringify(initial.collections) ? "0" : "1",
-      offerSettings: JSON.stringify(offerSettings), offerChanges: JSON.stringify(offerSettings) === JSON.stringify(initial.offerSettings) ? "0" : "1",
-      bannerChanges: JSON.stringify(banners) === JSON.stringify(initial.banners) ? "0" : "1" }).map(([key, value]) => <input key={key} type="hidden" name={key} value={value} />)}
+      homeCollections: JSON.stringify(collections), collectionsChanged: collectionsChanged ? "1" : "0",
+      offerSettings: JSON.stringify(offerSettings), offerChanges: offersChanged ? "1" : "0",
+      bannerChanges: changedBanners ? "1" : "0" }).map(([key, value]) => <input key={key} type="hidden" name={key} value={value} />)}
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200">
       <nav className="flex flex-wrap gap-1" aria-label="Online Store">
         {tabs.map(({ id, label }) => <button key={id} type="button" aria-pressed={tab === id}
           className={`border-b-2 px-2 py-3 text-sm font-semibold sm:px-4 ${tab === id ? "border-neutral-950" : "border-transparent text-neutral-500 hover:text-neutral-950"}`}
           onClick={() => setTab(id)}>{label}</button>)}
       </nav>
-      <button disabled={pending || uploading || !dirty || !warehouses.length} className={primary + " mb-2"}>
-        {pending ? "Duke ruajtur…" : tab === "offers" ? "Publiko ndryshimet" : "Ruaj ndryshimet"}
-      </button>
+      <div className="mb-2 flex max-w-full flex-wrap items-center gap-2 sm:justify-end">
+        <p aria-live="polite" className="max-w-sm text-xs text-neutral-600 sm:text-right">{changes.join(" · ")}</p>
+        <button disabled={pending || uploading || !dirty || !warehouses.length} className={primary}>
+          {pending ? "Duke ruajtur…" : tab === "offers" ? "Publiko ndryshimet" : "Ruaj ndryshimet"}
+        </button>
+      </div>
     </div>
     {result.message && <p role={result.error ? "alert" : "status"} className={result.error ? "text-sm text-red-700" : "text-sm text-neutral-600"}>{result.message}</p>}
     <fieldset disabled={pending} className="min-w-0">
@@ -261,9 +293,30 @@ export function StoreForm({ products, warehouses, initial }: Props) {
           </label>
         </div>
         {uploadMessage && <p role="alert" className="text-sm text-red-700">{uploadMessage}</p>}
-        {preview && <button type="button" className="relative block aspect-[3/1] w-full overflow-hidden rounded-lg bg-neutral-100" onClick={() => setPreview(undefined)} aria-label="Mbyll pamjen paraprake">
-          <Image src={preview} alt="Pamje paraprake e bannerit" fill sizes="(max-width: 900px) 100vw, 900px" className="object-contain" />
-        </button>}
+        {previewBanner && (
+          <div className="space-y-3 rounded-xl border border-neutral-200 p-3 sm:p-4">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold">Pamja paraprake e bannerit</h2>
+              <button type="button" className={control} onClick={() => setPreview(undefined)}>Mbyll</button>
+            </div>
+            <div className="grid items-start gap-4 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+              <figure className="space-y-2">
+                <figcaption className="text-xs font-medium text-neutral-700">Desktop · 3:1</figcaption>
+                <div className="relative aspect-[3/1] overflow-hidden rounded-lg bg-neutral-100">
+                  <Image src={previewBanner.url} alt="Banneri në desktop" fill sizes="(max-width: 768px) 100vw, 65vw" className="object-contain" />
+                </div>
+              </figure>
+              <figure className="w-full max-w-[390px] space-y-2">
+                <figcaption className="text-xs font-medium text-neutral-700">
+                  Mobile · {previewUsesMobileFrame ? "4:3" : "3:1"}{!previewBanner.mobileUrl && " · Fotoja e desktopit"}
+                </figcaption>
+                <div className={`relative overflow-hidden rounded-lg bg-neutral-100 ${previewUsesMobileFrame ? "aspect-[4/3]" : "aspect-[3/1]"}`}>
+                  <Image src={previewBanner.mobileUrl ?? previewBanner.url} alt="Banneri në mobile" fill sizes="(max-width: 390px) 100vw, 390px" className="object-contain" />
+                </div>
+              </figure>
+            </div>
+          </div>
+        )}
         {!banners.length && <p className="rounded-lg bg-neutral-100 p-4 text-sm text-neutral-600">Ngarko imazhin gati për ballinë.</p>}
         <ol className="divide-y divide-neutral-200">
           {banners.map(({ url, published, mobileUrl, href }, index) => <li key={url} className="flex flex-wrap items-center justify-between gap-2 py-3">
@@ -277,10 +330,8 @@ export function StoreForm({ products, warehouses, initial }: Props) {
                 <input className="sr-only" type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading}
                   onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void addBanner(file, url); }} />
               </label>
-              {mobileUrl && <button type="button" className={control} onClick={() => setPreview(mobileUrl)}>Shiko mobile</button>}
               {mobileUrl && <button type="button" className={control} onClick={() => {
                 setBanners((previous) => previous.map((item) => item.url === url ? { ...item, mobileUrl: undefined } : item));
-                if (preview === mobileUrl) setPreview(undefined);
               }}>Hiq foton mobile</button>}
               <label className="grid gap-1 text-xs">Destinacioni
                 <select className={field} value={href ?? ""} onChange={(event) => {

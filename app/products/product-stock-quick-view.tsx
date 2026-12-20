@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { StockActionsPopover } from "@/app/components/stock-actions-popover";
 import { UploadedImage } from "@/app/components/uploaded-image";
+import { invalidPriceMessage, parseOptionalPrice } from "@/app/api/variants/optional-price";
 import { LOW_STOCK_THRESHOLD, getStockTone } from "@/lib/inventory";
 
 type ProductQuickVariant = {
@@ -19,6 +20,7 @@ export type ProductStockQuickViewProps = {
   productId: number;
   productName: string;
   productBrand: string;
+  modelPrices: number[];
   imagePath: string | null;
   variants: ProductQuickVariant[];
   selectedWarehouseId?: number | null;
@@ -29,9 +31,8 @@ export type ProductStockQuickViewProps = {
   canDeleteColor?: boolean;
 };
 
-function EditPriceField({ variants, scope, disabled }: {
+function EditPriceField({ variants, disabled }: {
   variants: ProductQuickVariant[];
-  scope: "model" | "color";
   disabled: boolean;
 }) {
   const prices = [...new Set(variants.flatMap(({ price }) => typeof price === "number" ? [price] : []))];
@@ -46,7 +47,7 @@ function EditPriceField({ variants, scope, disabled }: {
         <span aria-hidden="true">€</span>
       </div>
       <span className="text-xs font-normal text-slate-600">
-        {scope === "model" ? "Zbatohet për të gjitha ngjyrat dhe numrat." : "Zbatohet për të gjithë numrat e kësaj ngjyre."}
+        Zbatohet për të gjithë numrat e kësaj ngjyre.
       </span>
     </label>
   );
@@ -192,6 +193,7 @@ export function ProductStockQuickView({
   productId,
   productName: initialProductName,
   productBrand,
+  modelPrices,
   imagePath,
   variants,
   selectedWarehouseId = null,
@@ -208,9 +210,18 @@ export function ProductStockQuickView({
   const [optimisticName, setOptimisticName] = useState<{ previous: string; next: string } | null>(null);
   const productName = optimisticName?.previous === initialProductName ? optimisticName.next : initialProductName;
   const [showModelEditor, setShowModelEditor] = useState(false);
+  const [modelNameDraft, setModelNameDraft] = useState("");
+  const [modelPriceDraft, setModelPriceDraft] = useState("");
+  const [modelEditInitial, setModelEditInitial] = useState<{ name: string; prices: number[] }>({ name: "", prices: [] });
+  const [optimisticModelPrice, setOptimisticModelPrice] = useState<{ source: number[]; price: number } | null>(null);
   const [modelEditError, setModelEditError] = useState<string | null>(null);
   const [savingModelEdit, setSavingModelEdit] = useState(false);
   const [variantsState, setVariantsState] = useState(variants);
+  const modelPrice = parseOptionalPrice(modelPriceDraft);
+  const initialModelPrice = modelEditInitial.prices.length === 1 ? modelEditInitial.prices[0] : null;
+  const modelPriceChanged = typeof modelPrice === "string" && Number(modelPrice) !== initialModelPrice;
+  const modelNameChanged = modelNameDraft.trim() !== modelEditInitial.name.trim();
+  const canSaveModel = !!modelNameDraft.trim() && modelPrice !== undefined && (modelNameChanged || modelPriceChanged);
   const [previewImage, setPreviewImage] = useState<{
     src: string;
     alt: string;
@@ -729,18 +740,32 @@ export function ProductStockQuickView({
     }
   }
 
+  function openModelEditor() {
+    const prices = optimisticModelPrice?.source === modelPrices
+      ? [optimisticModelPrice.price]
+      : modelPrices;
+    setModelEditInitial({ name: productName, prices });
+    setModelNameDraft(productName);
+    setModelPriceDraft(prices.length === 1 ? prices[0].toFixed(2) : "");
+    setModelEditError(null);
+    setShowModelEditor(true);
+  }
+
   async function saveModelEdit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (savingModelEdit) return;
-    const formData = getEditFormData(event.currentTarget);
-    const name = formData.get("name");
+    if (savingModelEdit || !canSaveModel) return;
     setSavingModelEdit(true);
     setModelEditError(null);
     try {
       const response = await fetch("/api/products/rename", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ productId, name, previousName: productName, price: formData.get("price") }),
+        body: JSON.stringify({
+          productId,
+          name: modelNameDraft.trim(),
+          previousName: modelEditInitial.name,
+          price: modelPriceChanged ? modelPrice : null,
+        }),
       });
       const result = await response.json() as { name?: string; price?: number | null; error?: string };
       if (!response.ok || !result.name) {
@@ -749,6 +774,7 @@ export function ProductStockQuickView({
       }
       setOptimisticName({ previous: initialProductName, next: result.name });
       if (typeof result.price === "number") {
+        setOptimisticModelPrice({ source: modelPrices, price: result.price });
         setVariantsState((current) => current.map((variant) => ({ ...variant, price: result.price ?? variant.price })));
       }
       setShowModelEditor(false);
@@ -954,7 +980,7 @@ export function ProductStockQuickView({
                   </button>
                 ) : null}
                 {canDeleteColor ? (
-                  <button type="button" onClick={() => { setModelEditError(null); setShowModelEditor(true); }}
+                  <button type="button" onClick={openModelEditor}
                     className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 sm:px-3 sm:text-sm">
                     <IconPencil />
                     Edito
@@ -1176,7 +1202,7 @@ export function ProductStockQuickView({
               <input name="image" type="file" accept="image/*" disabled={savingColorEdit}
                 className="w-full min-w-0 text-sm file:mr-2 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-2" />
             </label>
-            <EditPriceField variants={variantsForColorEdit} scope="color" disabled={savingColorEdit} />
+            <EditPriceField variants={variantsForColorEdit} disabled={savingColorEdit} />
             <section className="rounded-xl border border-slate-200 p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-sm font-semibold text-slate-950">Stoku sipas numrit</h3>
@@ -1210,18 +1236,34 @@ export function ProductStockQuickView({
           <form role="dialog" aria-modal="true" aria-label="Edito modelin" onSubmit={saveModelEdit}
             onClick={(event) => event.stopPropagation()}
             onKeyDown={(event) => { if (event.key === "Escape" && !savingModelEdit) setShowModelEditor(false); }}
-            className="grid w-full max-w-md gap-4 rounded-2xl bg-white p-5 shadow-2xl">
-            <h2 className="text-lg font-semibold text-slate-950">Edito modelin</h2>
-            <label className="grid gap-1 text-sm font-medium text-slate-700">
-              Emri i modelit
-              <input name="name" defaultValue={productName} required maxLength={180} disabled={savingModelEdit}
-                className="w-full max-w-xs rounded-lg border border-slate-200 px-2.5 py-1 text-base sm:text-sm" />
-            </label>
-            <EditPriceField variants={variantsState} scope="model" disabled={savingModelEdit} />
-            {modelEditError ? <p role="alert" className="text-sm text-rose-700">{modelEditError}</p> : null}
-            <div className="flex justify-end gap-2">
-              <button type="button" disabled={savingModelEdit} onClick={() => setShowModelEditor(false)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm">Anulo</button>
-              <button type="submit" disabled={savingModelEdit} className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
+            className="grid max-h-[90dvh] w-full max-w-md overflow-auto rounded-2xl bg-white shadow-2xl">
+            <header className="border-b border-slate-100 px-5 py-4">
+              <h2 className="text-lg font-semibold text-slate-950">Edito modelin</h2>
+            </header>
+            <div className="grid gap-4 px-5 py-4">
+              <label className="grid gap-1.5 text-sm font-medium text-slate-700">
+                Emri i modelit
+                <input name="name" value={modelNameDraft} onChange={(event) => setModelNameDraft(event.target.value)} required maxLength={180} disabled={savingModelEdit}
+                  className="w-full rounded-lg border border-slate-200 px-3 py-2 text-base outline-none focus:border-slate-500 sm:text-sm" />
+              </label>
+              <label className="grid gap-1.5 text-sm font-medium text-slate-700">
+                {modelEditInitial.prices.length > 1 ? "Çmimi i ri" : initialModelPrice !== null ? "Çmimi aktual" : "Çmimi"}
+                <div className="relative w-36 max-w-full">
+                  <input name="price" value={modelPriceDraft} onChange={(event) => setModelPriceDraft(event.target.value)} inputMode="decimal" maxLength={14}
+                    disabled={savingModelEdit} aria-invalid={modelPrice === undefined} aria-describedby="quick-model-price-help"
+                    className="w-full rounded-lg border border-slate-200 py-2 pl-3 pr-9 text-base tabular-nums outline-none focus:border-slate-500 sm:text-sm" />
+                  <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-slate-500">€</span>
+                </div>
+                <span id="quick-model-price-help" className="text-xs font-normal text-slate-600">
+                  {modelEditInitial.prices.length > 1 ? `Çmimet aktuale ${modelEditInitial.prices[0].toFixed(2)}–${modelEditInitial.prices.at(-1)?.toFixed(2)} €. ` : ""}
+                  Ndryshimi zbatohet për të gjitha ngjyrat dhe numrat.
+                </span>
+              </label>
+              {modelPrice === undefined || modelEditError ? <p role="alert" className="text-sm text-rose-700">{modelPrice === undefined ? invalidPriceMessage : modelEditError}</p> : null}
+            </div>
+            <div className="flex flex-wrap justify-end gap-2 border-t border-slate-100 px-5 py-3">
+              <button type="button" disabled={savingModelEdit} onClick={() => setShowModelEditor(false)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm hover:bg-slate-50">Anulo</button>
+              <button type="submit" disabled={savingModelEdit || !canSaveModel} className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white enabled:hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-45">
                 {savingModelEdit ? "Po ruhet…" : "Ruaj ndryshimet"}
               </button>
             </div>

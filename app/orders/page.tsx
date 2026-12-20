@@ -1,3 +1,4 @@
+import { QuickOrdersEntry } from "./quick/quick-orders-entry";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import type { Prisma } from "@/app/generated/prisma/client";
@@ -391,12 +392,7 @@ export default async function OrdersPage({
             <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
               {canCreateOrders ? (
                 <>
-                  <Link
-                    href="/orders/quick"
-                    className="inline-flex items-center justify-center rounded-2xl border border-slate-300 bg-slate-50 px-5 py-3 text-sm font-semibold text-slate-700 transition hover:border-slate-400 hover:bg-white"
-                  >
-                    Porosi te shpejta
-                  </Link>
+                  <QuickOrdersEntry modal triggerClassName="inline-flex items-center justify-center rounded-2xl border border-slate-300 bg-slate-50 px-5 py-3 text-sm font-semibold text-slate-700 transition hover:border-slate-400 hover:bg-white" />
                   <Link
                     href="/orders/new"
                     className="inline-flex items-center justify-center rounded-2xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white shadow-[0_10px_25px_rgba(15,23,42,0.18)] transition hover:bg-slate-800"

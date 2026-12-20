@@ -99,6 +99,7 @@ async function createTransfer(formData: FormData) {
     const variants = await tx.variant.findMany({
       where: {
         productId,
+        active: true,
         id: {
           in: transfers.map((item) => item.variantId),
         },
@@ -258,7 +259,7 @@ export default async function TransferStockPage({
     prisma.product.findMany({
       where: {
         variants: {
-          some: {},
+          some: { active: true, stockLevels: { some: { quantity: { gt: 0 }, warehouse: { active: true } } } },
         },
       },
       select: {
@@ -268,11 +269,15 @@ export default async function TransferStockPage({
         variants: {
           where: {
             active: true,
+            stockLevels: { some: { quantity: { gt: 0 }, warehouse: { active: true } } },
           },
           select: {
             imagePath: true,
+            stockLevels: {
+              where: { quantity: { gt: 0 }, warehouse: { active: true } },
+              select: { warehouseId: true },
+            },
           },
-          take: 1,
         },
       },
       orderBy: [{ name: "asc" }, { brand: "asc" }],
@@ -366,7 +371,9 @@ export default async function TransferStockPage({
             id: product.id,
             name: product.name,
             brand: product.brand,
-            imagePath: product.variants[0]?.imagePath ?? null,
+            imagePath: product.variants.find((variant) => variant.imagePath)?.imagePath ?? null,
+            sourceWarehouseIds: [...new Set(product.variants.flatMap(({ stockLevels }) =>
+              stockLevels.map(({ warehouseId }) => warehouseId)))],
           }))}
           warehouses={warehouses.map((warehouse) => ({
             id: warehouse.id,

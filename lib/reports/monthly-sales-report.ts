@@ -56,9 +56,38 @@ export function getTimeZoneMonthBounds(monthString: string, timeZone: string) {
   };
 }
 
-export type MonthlySalesReport = {
-  selectedMonth: string;
-  monthLabel: string;
+export function getSalesReportPeriod(params: { month?: string | null; year?: string | null }) {
+  const defaultMonth = getMonthStringInTimeZone(new Date(), BUSINESS_TIME_ZONE);
+  const requestedYear = params.year?.trim() ?? "";
+  const requestedMonth = params.month?.trim() ?? "";
+  const yearly = /^[1-9]\d{3}$/.test(requestedYear);
+  const month = /^[1-9]\d{3}-(?:0[1-9]|1[0-2])$/.test(requestedMonth) ? requestedMonth : defaultMonth;
+  const key = yearly ? requestedYear : month;
+  const firstMonth = yearly ? `${key}-01` : month;
+  const lastMonth = yearly ? `${key}-12` : month;
+  const [year, monthNumber] = firstMonth.split("-").map(Number);
+  const previousMonth = new Date(Date.UTC(year, monthNumber - 2, 1)).toISOString().slice(0, 7);
+  const bounds = {
+    start: getTimeZoneMonthBounds(firstMonth, BUSINESS_TIME_ZONE).start,
+    end: getTimeZoneMonthBounds(lastMonth, BUSINESS_TIME_ZONE).end,
+  };
+  const previous = yearly ? {
+    start: getTimeZoneMonthBounds(`${year - 1}-01`, BUSINESS_TIME_ZONE).start,
+    end: bounds.start,
+  } : getTimeZoneMonthBounds(previousMonth, BUSINESS_TIME_ZONE);
+
+  return {
+    key, yearly, month, bounds, previous,
+    query: new URLSearchParams(yearly ? { year: key } : { month: key }).toString(),
+    label: yearly ? key : new Intl.DateTimeFormat("sq-AL", {
+      timeZone: BUSINESS_TIME_ZONE, month: "long", year: "numeric",
+    }).format(new Date(`${month}-01T12:00:00Z`)),
+  };
+}
+
+export type SalesReport = {
+  periodLabel: string;
+  yearly: boolean;
   ordersCount: number;
   totalPairs: number;
   averageItemsPerOrder: number;
@@ -74,22 +103,19 @@ export type MonthlySalesReport = {
     status: "IN_STOCK" | "LOW_STOCK" | "OUT_OF_STOCK";
   }>;
   topBrands: Array<{ brand: string; quantity: number }>;
-  dailySales: Array<{ date: string; quantity: number }>;
+  salesSeries: Array<{ key: string; label: string; quantity: number }>;
 };
 
-export async function getMonthlySalesReport(selectedMonth: string) {
-  const { start: monthFrom, end: monthTo } = getTimeZoneMonthBounds(
-    selectedMonth,
-    BUSINESS_TIME_ZONE,
-  );
+export async function getSalesReport(period: ReturnType<typeof getSalesReportPeriod>) {
+  const { start, end } = period.bounds;
 
   const [ordersCount, orderItems] = await Promise.all([
     prisma.order.count({
       where: {
         status: { not: "CANCELED" },
         createdAt: {
-          gte: monthFrom,
-          lt: monthTo,
+          gte: start,
+          lt: end,
         },
       },
     }),
@@ -98,8 +124,8 @@ export async function getMonthlySalesReport(selectedMonth: string) {
         order: {
           status: { not: "CANCELED" },
           createdAt: {
-            gte: monthFrom,
-            lt: monthTo,
+            gte: start,
+            lt: end,
           },
         },
       },
@@ -184,13 +210,16 @@ export async function getMonthlySalesReport(selectedMonth: string) {
     new Map<string, number>(),
   );
 
-  const dailyMap = orderItems.reduce(
+  const dayFormatter = new Intl.DateTimeFormat("sq-AL", {
+    timeZone: BUSINESS_TIME_ZONE, day: "2-digit", month: "2-digit",
+  });
+  const monthKeyFormatter = new Intl.DateTimeFormat("en-CA", {
+    timeZone: BUSINESS_TIME_ZONE, year: "numeric", month: "2-digit",
+  });
+  const seriesMap = orderItems.reduce(
     (acc, item) => {
-      const key = new Intl.DateTimeFormat("sq-AL", {
-        timeZone: BUSINESS_TIME_ZONE,
-        day: "2-digit",
-        month: "2-digit",
-      }).format(item.order.createdAt);
+      const key = period.yearly ? monthKeyFormatter.format(item.order.createdAt).slice(0, 7)
+        : dayFormatter.format(item.order.createdAt);
 
       acc.set(key, (acc.get(key) ?? 0) + item.quantity);
       return acc;
@@ -265,23 +294,17 @@ export async function getMonthlySalesReport(selectedMonth: string) {
     .sort((a, b) => b.quantity - a.quantity)
     .slice(0, 8);
 
-  const dailySales = [...dailyMap.entries()]
-    .map(([date, quantity]) => ({ date, quantity }))
-    .sort((a, b) => {
-      const [aday, amonth] = a.date.split(".").map(Number);
-      const [bday, bmonth] = b.date.split(".").map(Number);
-      return amonth - bmonth || aday - bday;
-    });
-
-  const monthLabel = new Intl.DateTimeFormat("sq-AL", {
-    timeZone: BUSINESS_TIME_ZONE,
-    month: "long",
-    year: "numeric",
-  }).format(new Date(`${selectedMonth}-01T12:00:00Z`));
+  const monthFormatter = new Intl.DateTimeFormat("sq-AL", { month: "short", timeZone: "UTC" });
+  const salesSeries = period.yearly ? Array.from({ length: 12 }, (_, index) => {
+    const key = `${period.key}-${String(index + 1).padStart(2, "0")}`;
+    return { key, label: monthFormatter.format(new Date(`${key}-01T12:00:00Z`)), quantity: seriesMap.get(key) ?? 0 };
+  }) : [...seriesMap.entries()]
+    .map(([key, quantity]) => ({ key, label: key.slice(0, 2), quantity }))
+    .sort((a, b) => a.label.localeCompare(b.label));
 
   return {
-    selectedMonth,
-    monthLabel,
+    periodLabel: period.label,
+    yearly: period.yearly,
     ordersCount,
     totalPairs,
     averageItemsPerOrder: ordersCount > 0 ? totalPairs / ordersCount : 0,
@@ -291,6 +314,6 @@ export async function getMonthlySalesReport(selectedMonth: string) {
     sourceBreakdown,
     topModels,
     topBrands,
-    dailySales,
-  } satisfies MonthlySalesReport;
+    salesSeries,
+  } satisfies SalesReport;
 }
