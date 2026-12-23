@@ -257,7 +257,7 @@ export function ProductModelPicker({
             className="absolute inset-0" tabIndex={-1}
             aria-label="Mbyll zgjedhjen e modelit"
           />
-          <div className="relative z-[111] flex max-h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-[26px] border border-slate-200 bg-white shadow-[0_24px_80px_rgba(15,23,42,0.22)]">
+          <div className="relative z-[111] flex max-h-[85dvh] w-full max-w-4xl flex-col overflow-hidden rounded-[26px] border border-slate-200 bg-white shadow-[0_24px_80px_rgba(15,23,42,0.22)]">
             <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4">
               <div>
                 <p className="text-lg font-semibold text-slate-950">

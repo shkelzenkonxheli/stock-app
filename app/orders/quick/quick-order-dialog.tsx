@@ -40,7 +40,7 @@ export function QuickOrderDialog({ triggerClassName, ...props }: QuickOrdersForm
           setSaving(false);
           triggerRef.current?.focus();
         }}
-        className="fixed inset-0 m-auto max-h-[92dvh] w-[calc(100%-1rem)] max-w-5xl overflow-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-0 text-slate-950 shadow-2xl backdrop:bg-slate-950/60 sm:w-[calc(100%-2rem)] sm:rounded-3xl">
+        className="fixed inset-0 m-auto max-h-[92dvh] w-[calc(100%-1rem)] max-w-3xl overflow-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-0 text-slate-950 shadow-2xl backdrop:bg-slate-950/60 sm:w-[calc(100%-2rem)] sm:rounded-3xl">
         <header className="sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-slate-200 bg-white px-4 py-3.5 sm:px-6">
           <h2 id={titleId} className="text-xl font-semibold tracking-tight sm:text-2xl">Porosi e shpejtë</h2>
           <button type="button" disabled={saving} onClick={close} aria-label="Mbyll porosinë e shpejtë"

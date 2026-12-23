@@ -372,7 +372,7 @@ export function VariantColorPicker({
               className="absolute inset-0" tabIndex={-1}
               aria-label="Mbyll zgjedhjen e ngjyres"
             />
-            <div ref={colorsModalRef} role="dialog" aria-modal={!activeColor} aria-label="Zgjidh ngjyren" className="relative z-[116] flex max-h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-[26px] border border-slate-200 bg-white shadow-[0_24px_80px_rgba(15,23,42,0.22)]">
+            <div ref={colorsModalRef} role="dialog" aria-modal={!activeColor} aria-label="Zgjidh ngjyren" className="relative z-[116] flex max-h-[85dvh] w-full max-w-4xl flex-col overflow-hidden rounded-[26px] border border-slate-200 bg-white shadow-[0_24px_80px_rgba(15,23,42,0.22)]">
               <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4">
                 <div className="flex items-center gap-3">
                   {onBack ? (
@@ -504,7 +504,7 @@ export function VariantColorPicker({
             className="absolute inset-0" tabIndex={-1}
             aria-label="Mbyll zgjedhjen e numrit"
           />
-          <div ref={sizesModalRef} role="dialog" aria-modal="true" aria-label="Zgjidh numrin" className="relative z-[121] w-full max-w-md overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-[0_24px_80px_rgba(15,23,42,0.22)]">
+          <div ref={sizesModalRef} role="dialog" aria-modal="true" aria-label="Zgjidh numrin" className="relative z-[121] flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-[28px] border border-slate-200 bg-white shadow-[0_24px_80px_rgba(15,23,42,0.22)]">
             <div className="flex items-start justify-between gap-4 border-b border-slate-200 px-5 py-4">
               <div className="flex items-center gap-3">
                 <span className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
@@ -554,7 +554,7 @@ export function VariantColorPicker({
               </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 p-5">
+            <div className="grid min-h-0 grid-cols-2 gap-3 overflow-y-auto overscroll-contain p-5">
               {activeColor.variants.map((variant) => {
                 const selected = String(variant.id) === selectedVariantId;
 

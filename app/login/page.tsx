@@ -1,6 +1,6 @@
 import Image from "next/image";
 import { redirect } from "next/navigation";
-import { FlashMessage } from "@/app/components/flash-message";
+import { LoginForm, type LoginError } from "./login-form";
 import { prisma } from "@/lib/prisma";
 import { createSession, getSessionUser } from "@/lib/auth";
 import { staffEmail } from "@/lib/account-login";
@@ -12,49 +12,43 @@ export const metadata = {
 
 type LoginPageProps = {
   searchParams?: Promise<{
-    error?: string;
     passwordChanged?: string;
   }>;
 };
 
-async function login(formData: FormData) {
+async function login(_previous: LoginError | null, formData: FormData): Promise<LoginError | null> {
   "use server";
 
   const loginName = formData.get("email")?.toString().trim().toLowerCase() ?? "";
   const email = loginName.includes("@") ? loginName : staffEmail(loginName);
   const password = formData.get("password")?.toString();
 
-  if (!email || !password) {
-    redirect("/login?error=validation");
+  if (!email || (loginName.includes("@") && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(loginName))) {
+    return { field: "email", message: "Shkruaj një emër përdoruesi ose email të vlefshëm." };
   }
+
+  if (!password) {
+    return { field: "password", message: "Shkruaj fjalëkalimin." };
+  }
+
+  const invalidCredentials = { message: "Përdoruesi, emaili ose fjalëkalimi nuk është i saktë. Kontrolloji dhe provo përsëri." };
 
   const user = await prisma.user.findUnique({
     where: { email },
   });
 
   if (!user) {
-    redirect("/login?error=credentials");
+    return invalidCredentials;
   }
 
   const isPasswordValid = await verifyPassword(password, user.passwordHash);
 
   if (!isPasswordValid) {
-    redirect("/login?error=credentials");
+    return invalidCredentials;
   }
 
-  if (!(await createSession(user.id, user.passwordHash))) redirect("/login?error=credentials");
+  if (!(await createSession(user.id, user.passwordHash))) return invalidCredentials;
   redirect(user.mustChangePassword ? "/password" : "/");
-}
-
-function getErrorMessage(error?: string) {
-  switch (error) {
-    case "validation":
-      return "Ploteso email dhe password.";
-    case "credentials":
-      return "Email ose password nuk eshte i sakte.";
-    default:
-      return null;
-  }
 }
 
 export default async function LoginPage({ searchParams }: LoginPageProps) {
@@ -71,7 +65,6 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
   }
 
   const resolvedSearchParams = searchParams ? await searchParams : undefined;
-  const errorMessage = getErrorMessage(resolvedSearchParams?.error);
 
   return (
     <main className="relative min-h-screen overflow-hidden px-4 py-6 sm:px-6 lg:px-8">
@@ -106,54 +99,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
           {resolvedSearchParams?.passwordChanged === "1" && (
             <p role="status" className="mt-4 text-sm text-emerald-700">Fjalëkalimi u ndryshua. Kyçu me fjalëkalimin e ri.</p>
           )}
-          {errorMessage ? (
-            <FlashMessage
-              type="error"
-              text={errorMessage}
-              className="mt-6 rounded-2xl px-4 py-3 text-sm"
-            />
-          ) : null}
-
-          <form action={login} className="mt-8 space-y-5">
-            <div className="space-y-2">
-              <label
-                htmlFor="email"
-                className="block text-sm font-medium text-slate-800"
-              >
-                Përdoruesi ose emaili
-              </label>
-              <input
-                id="email"
-                name="email"
-                type="text" required autoComplete="username" autoCapitalize="none"
-                className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none transition focus:border-slate-900 focus:ring-4 focus:ring-slate-200"
-                placeholder="admin@stockapp.com"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <label
-                htmlFor="password"
-                className="block text-sm font-medium text-slate-800"
-              >
-                Password
-              </label>
-              <input
-                id="password"
-                name="password"
-                type="password" required autoComplete="current-password"
-                className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-slate-900 outline-none transition focus:border-slate-900 focus:ring-4 focus:ring-slate-200"
-                placeholder="********"
-              />
-            </div>
-
-            <button
-              type="submit"
-              className="inline-flex w-full items-center justify-center rounded-2xl bg-slate-950 px-5 py-3 text-sm font-semibold text-white shadow-[0_10px_25px_rgba(15,23,42,0.18)] transition hover:bg-slate-800"
-            >
-              Hyr ne panel
-            </button>
-          </form>
+          <LoginForm action={login} />
         </section>
       </div>
     </main>
